@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 from poe_price.app import App
 from poe_price.config import AppConfig
@@ -67,6 +68,57 @@ ROWS = [IconRow(100, 100, 52, 52, ("divine orb",), (PriceEntry(1, 300, 30),), 0.
 
 
 class AutoHideTests(unittest.TestCase):
+    def test_click_clears_rows_icons_and_clipboard_before_timeout(self):
+        for mode in ("show", "show_icons", "popup"):
+            with self.subTest(mode=mode):
+                app = make_app(30)
+                app._tray = Mock()
+                app.repo = Mock(league_epoch=0)
+                app._icon_timer = None
+                if mode == "popup":
+                    app._popup = {"quote": Quote(), "trade": None, "pos": (5, 5)}
+                    app._render_popup()
+                else:
+                    app._handle(mode, (0, [] if mode == "show" else (1, ROWS)))
+                self.assertTrue(app._showing)
+                app._tray.watch_clicks.assert_called_with(True)
+                app._handle("dismiss", None)
+                app._tray.watch_clicks.assert_called_with(False)
+                self.assertFalse(app._showing)
+                self.assertFalse(app.overlay.items)
+                self.assertIsNone(app._hide_timer)
+                self.assertIsNone(app._popup)
+                self.assertIsNone(app._icon_rows)
+                self.assertIsNone(app._last_rows)
+
+    def test_click_without_timeout_and_opt_out(self):
+        app = make_app(0)
+        app._tray = Mock()
+        app._show_icons(1, ROWS)
+        app._tray.watch_clicks.assert_called_with(True)
+        app._handle("dismiss", None)
+        self.assertFalse(app.overlay.items)
+        app.config.hide_on_click = False
+        app._show_icons(1, ROWS)
+        app._tray.watch_clicks.assert_called_with(False)
+        self.assertTrue(app.overlay.items)
+
+    def test_click_during_scan_drops_late_results_then_allows_next_scan(self):
+        for action in ("show", "show_icons", "scan_failed"):
+            app = make_app(0)
+            app._icon_timer = None
+            app.repo = Mock(league_epoch=0)
+            app._busy = True
+            app._status = Mock()
+            app._handle("dismiss", None)
+            app._handle("scan_progress", "loading")
+            app._handle(action, (0, (1, ROWS)))
+            self.assertFalse(app._busy)
+            self.assertFalse(app._showing)
+            app._status.assert_not_called()
+            app._handle("show_icons", (0, (1, ROWS)))
+            self.assertTrue(app._showing)
+
     def test_icon_prices_disappear_after_set_time(self):
         app = make_app(30)
         app._show_icons(1, ROWS)
@@ -134,6 +186,10 @@ class AutoHideConfigTests(unittest.TestCase):
 
     def test_old_config_gets_default(self):
         self.assertEqual(self.load({"currency": "divine"}).auto_hide, 30)
+
+    def test_click_defaults_on_and_respects_saved_choice(self):
+        self.assertTrue(self.load({}).hide_on_click)
+        self.assertFalse(self.load({"hide_on_click": False}).hide_on_click)
 
     def test_saved_value_is_kept(self):
         self.assertEqual(self.load({"auto_hide": 0}).auto_hide, 0)

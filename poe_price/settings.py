@@ -30,7 +30,7 @@ _FG = "#1a1a1a"          # สีตัวอักษรเข้ม อ่า�
 
 
 def _hide_label(seconds: int) -> str:
-    return f"{seconds} วินาที" if seconds else "ไม่หายเอง (กดปุ่มซ้ำ)"
+    return f"{seconds} วินาที" if seconds else "ปิดตัวจับเวลา"
 
 
 def _fonts():
@@ -42,7 +42,7 @@ def _fonts():
     }
 
 
-def open_help(parent: tk.Misc) -> tk.Toplevel:
+def open_help(parent: tk.Misc, config: AppConfig) -> tk.Toplevel:
     """หน้าต่าง 'วิธีใช้งาน' — อธิบายการใช้งานเป็นภาษาไทยชัด ๆ."""
     win = tk.Toplevel(parent)
     win.title("วิธีใช้งาน — PoE Price Check")
@@ -64,28 +64,29 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     add("    (ห้าม Fullscreen เด็ดขาด — ไม่งั้นจอดำ ราคาไม่ขึ้น)")
     add("2. เปิดโปรแกรม รอมุมซ้ายบนขึ้น “พร้อม! ได้ราคา…”")
     add("3. ในเกม เปิดหน้าต่างของ / ค่าเงิน / รางวัล")
-    add("4. กด F9 → ราคาจะโผล่ข้างของแต่ละชิ้น (กดอีกครั้ง = ซ่อน)")
+    add(f"4. กด {config.toggle_key} → ราคาจะโผล่ข้างของแต่ละชิ้น (กดอีกครั้ง = ซ่อน)")
 
     add("ปุ่มลัด", "h")
-    add("F9     แสดง / ซ่อนราคา")
-    add("F7     จำรูปของในช่อง (Ritual / กระเป๋า / stash)")
-    add("F6     สลับหน่วยเงิน (divine / exalted / chaos)")
-    add("F8     เปิดหน้าตั้งค่า (หรือเปิดไฟล์ Settings ในโฟลเดอร์โปรแกรม)")
+    add(f"{config.toggle_key}     แสดง / ซ่อนราคา")
+    add(f"{config.icon_key}     จำรูปของในช่อง (Ritual / กระเป๋า / stash)")
+    add(f"{config.currency_key}     สลับหน่วยเงิน (divine / exalted / chaos)")
+    add(f"{config.settings_key}     เปิดหน้าตั้งค่า (หรือเปิดไฟล์ Settings ในโฟลเดอร์โปรแกรม)")
     add("Ctrl + Alt + Q     ปิดโปรแกรม")
 
     add("เคล็ดลับ", "h")
-    add("•  เลื่อนหน้า/เปลี่ยนของ แล้วกด F9 ใหม่ เพื่ออ่านอีกรอบ")
-    add("•  ราคาจาก F9 / F7 หายเองใน 30 วินาที — ปรับหรือปิดได้ในหน้าตั้งค่า (F8)")
-    add("•  กด F8 แล้วเกมถ่ายภาพหน้าจอ = ปุ่มชนกับเกม เปลี่ยน “ปุ่มเปิดหน้านี้” เป็นปุ่มอื่นได้")
+    add(f"•  เลื่อนหน้า/เปลี่ยนของ แล้วกด {config.toggle_key} ใหม่ เพื่ออ่านอีกรอบ")
+    add("•  คลิกเมาส์เพื่อซ่อนราคาได้ เปิดหรือปิดได้ในแท็บราคาและหน้าจอ")
+    add("•  คลิกไอคอน Divine Orb ข้างนาฬิกาเพื่อตั้งค่า คลิกขวาเพื่อเปิดเมนู")
+    add("•  ถ้าปุ่มชนกับเกม เปลี่ยนได้ในแท็บปุ่มลัด")
     add("•  ลีกจบเมื่อไหร่ โปรแกรมเปลี่ยนเป็นลีกใหม่ให้เอง (HC ไป HC)")
     add("•  อยากเลือกเองก็ได้ ในช่อง League")
     add("•  ราคาอัปเดตเองทุก 5-10 นาที (ตั้งได้ในหน้าตั้งค่า) — อยากได้สดกด “ดึงราคาใหม่ตอนนี้”")
     add("•  ราคายูนีค = ราคาเฉลี่ยบน poe.ninja (ไม่ดู roll / corrupt ของชิ้นจริง)")
 
-    add("โหมดจำรูป F7 (หน้าต่างที่ไม่มีชื่อ)", "h")
-    add("•  เปิดหน้าต่าง Ritual / กระเป๋า / stash เลื่อนเมาส์ออกจากไอเทม แล้วกด F7")
+    add(f"โหมดจำรูป {config.icon_key} (หน้าต่างที่ไม่มีชื่อ)", "h")
+    add(f"•  เปิดหน้าต่าง Ritual / กระเป๋า / stash เลื่อนเมาส์ออกจากไอเทม แล้วกด {config.icon_key}")
     add("•  ราคาขึ้นในแต่ละช่อง เป็นราคาต่อ 1 ชิ้น (กดอีกครั้ง = ซ่อน)")
-    add("•  ไอคอนหน้าตัวเลข = หน่วยเงิน กด F6 เปลี่ยนได้ทันที")
+    add(f"•  ไอคอนหน้าตัวเลข = หน่วยเงิน กด {config.currency_key} เปลี่ยนได้ทันที")
     add("•  ลงท้าย + = รูปนี้มีหลายแบบ ราคาอย่างน้อยเท่านี้ — กด Ctrl+C ดูตัวจริง")
     add("•  ช่องที่ไม่มีราคา = จำไม่ได้ / rare / magic")
     add("•  ครั้งแรกต้องโหลดรูปไอคอนก่อน (~12 MB ครั้งเดียว)")
@@ -143,7 +144,7 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     head = ttk.Frame(body)
     head.pack(fill="x", pady=(0, 12))
     ttk.Label(head, text="ตั้งค่า Overlay", font=f["head"]).pack(side="left")
-    ttk.Button(head, text="วิธีใช้งาน", command=lambda: open_help(win)).pack(side="right")
+    ttk.Button(head, text="วิธีใช้งาน", command=lambda: open_help(win, config)).pack(side="right")
     tabs = ttk.Notebook(body)
     tabs.pack(fill="both")
     general, keys, privacy = [ttk.Frame(tabs, padding=(16, 12)) for _ in range(3)]
@@ -168,6 +169,9 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     alpha = tk.DoubleVar(win, config.window_alpha)
     ttk.Label(general, text="ความทึบของป้าย").grid(row=4, column=0, sticky="w", pady=8)
     ttk.Scale(general, from_=60, to=255, variable=alpha).grid(row=4, column=1, sticky="ew")
+    click = tk.BooleanVar(win, config.hide_on_click)
+    ttk.Checkbutton(general, text="ซ่อนป้ายราคาทันทีเมื่อคลิกเมาส์", variable=click).grid(
+        row=5, column=0, columnspan=2, sticky="w", pady=6)
     msg = ttk.Label(body, foreground="#a52719")
 
     if on_refresh:
@@ -178,7 +182,7 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
             on_refresh()
             msg.configure(text="ดูสถานะการอัปเดตที่มุมซ้ายบนของจอ", foreground="#155b50")
         ttk.Button(general, text="ดึงราคาใหม่ตอนนี้", command=refresh_now).grid(
-            row=5, column=1, sticky="ew", pady=(8, 0))
+            row=6, column=1, sticky="ew", pady=(8, 0))
 
     shortcuts = {}
     for i, (field, label) in enumerate((("toggle_key", "อ่านชื่อและแสดงราคา"),
@@ -217,7 +221,8 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
             return
         result = dict(chosen, league=league.get().strip() or config.league,
                       currency=currency.get(), window_alpha=round(alpha.get()),
-                      auto_hide=times[hide.get()], refresh_minutes=int(refresh.get()),
+                      auto_hide=times[hide.get()], hide_on_click=click.get(),
+                      refresh_minutes=int(refresh.get()),
                       clipboard_mode=clip.get(), trade_enabled=clip.get() and trade.get())
         win.destroy()
         on_save(result)

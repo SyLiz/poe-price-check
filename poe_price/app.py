@@ -44,6 +44,9 @@ _ICON_KEEP_SECONDS = 180  # ไม่ได้กดจำรูปนานเ�
 
 
 class App:
+    _tray = None
+    _discard_scan = False
+
     def __init__(self, config: AppConfig) -> None:
         self.config = config
         from .capture import set_dpi_aware
@@ -81,6 +84,12 @@ class App:
     # ---- lifecycle ---------------------------------------------------------
 
     def run(self, open_settings: bool = False) -> None:
+        from .tray import Tray
+
+        try:
+            self._tray = Tray(lambda action: self.queue.put((action, None)))
+        except OSError as exc:
+            print(f"[tray] {exc!r}")  # Hotkeys and timed hiding still work.
         self._start_hotkeys()
         self.repo.on_update(self._on_prices)
         # ดึงราคาครั้งแรกแบบ background (ไม่บล็อกหน้าจอ) + บอกสถานะจริงว่าได้/ไม่ได้
@@ -91,7 +100,12 @@ class App:
         self.overlay.root.after(150, lambda: threading.Thread(target=self._initial_fetch, daemon=True).start())
         if open_settings:
             self.overlay.root.after(400, self._open_settings)
-        self.overlay.root.mainloop()
+        try:
+            self.overlay.root.mainloop()
+        finally:
+            if self._tray:
+                self._tray.close()
+                self._tray = None
 
     def _initial_fetch(self) -> None:
         """เช็คลีก (ย้ายให้ถ้าลีกเดิมจบแล้ว) -> ดึงราคาครั้งแรก + ตั้ง auto-refresh ตามรอบใน config.
@@ -190,7 +204,7 @@ class App:
     # ---- queue pump (รันบน Tk thread) -------------------------------------
 
     def _poll(self) -> None:
-        """อ่าน queue ทุก 50ms. พังแล้วต้องไม่หยุดวน — ปุ่มลัดทุกปุ่มรวมถึง Ctrl+Alt+Q เข้าทางนี้."""
+        """อ่าน queue ถี่ขึ้นเฉพาะตอนรอคลิกซ่อนราคา. พังแล้วต้องไม่หยุดวน — ปุ่มลัดทุกปุ่มรวมถึง Ctrl+Alt+Q เข้าทางนี้."""
         try:
             while self._running:
                 try:
@@ -207,20 +221,42 @@ class App:
             print(f"[poll] {exc!r}")
         finally:
             if self._running:
-                self.overlay.root.after(50, self._poll)
+                delay = 12 if self._tray and self._tray.watching else 50
+                self.overlay.root.after(delay, self._poll)
 
     def _handle(self, action: str, payload) -> None:
-        if action in ("show", "show_icons"):
+        if action == "dismiss":
+            if self._busy:
+                self._discard_scan = True
+            self._hide_all()
+            return
+        if action == "refresh":
+            self._refresh_now()
+            return
+        if action == "scan_progress":
+            if not self._discard_scan:
+                self._status(payload)
+            return
+        if action in ("show", "show_icons", "scan_failed"):
             self._busy = False
+            if action == "show_icons":
+                self._release_icons_later()
+            if self._discard_scan:
+                self._discard_scan = False
+                return
+            if action == "scan_failed":
+                self._watch_clicks(self._showing)
+                self._status(payload)
+                return
             epoch, payload = payload
             if epoch != self.repo.league_epoch:
+                self._watch_clicks(self._showing)
                 return
         if action == "toggle":
             self._toggle()
         elif action == "icons":
             self._toggle_icons()
         elif action == "show_icons":
-            self._release_icons_later()
             self._show_icons(*payload)
         elif action == "currency":
             self._cycle_currency()
@@ -271,6 +307,7 @@ class App:
         if self._busy:
             return
         self._busy = True
+        self._watch_clicks(True)
         self._status("กำลังอ่าน…")
         threading.Thread(target=self._scan_once, args=(self.repo.league_epoch,), daemon=True).start()
 
@@ -285,6 +322,7 @@ class App:
             self._status(f"ซ่อนแล้ว ({self.config.currency}) — {self.config.icon_key} จำรูปใหม่")
             return
         self._busy = True
+        self._watch_clicks(True)
         self._status("กำลังจำรูป…")
         # รอให้จอวาดใหม่โดยไม่มีป้ายเดิมก่อนค่อยจับภาพ
         epoch = self.repo.league_epoch
@@ -304,9 +342,14 @@ class App:
         else:
             self._icon_store = None
 
+    def _watch_clicks(self, enabled: bool) -> None:
+        if self._tray:
+            self._tray.watch_clicks(enabled and self.config.hide_on_click)
+
     def _hide_all(self) -> None:
         """ล้างป้ายทุกแบบออกจากจอ + ยกเลิกตัวจับเวลา."""
         self._cancel_hide()
+        self._watch_clicks(False)
         self.overlay.clear()
         self._last_rows = None
         self._showing = False
@@ -321,12 +364,15 @@ class App:
     def _hide_after(self, seconds: int) -> None:
         """ซ่อนเองเมื่อครบเวลา (0 = ไม่ซ่อน). วาดใหม่ทุกครั้ง (เช่น F6 สลับหน่วย) = เริ่มนับใหม่."""
         self._cancel_hide()
+        self._watch_clicks(True)
         if seconds > 0:
             self._hide_timer = self.overlay.root.after(seconds * 1000, self._hide_all)
 
     def _hide_hint(self) -> str:
         """ข้อความต่อท้ายปุ่มซ่อนในบรรทัดสถานะ."""
-        return f" (หายเองใน {self.config.auto_hide} วิ)" if self.config.auto_hide > 0 else ""
+        click = " · คลิกเพื่อซ่อน" if self.config.hide_on_click else ""
+        timer = f" (หายเองใน {self.config.auto_hide} วิ)" if self.config.auto_hide > 0 else ""
+        return click + timer
 
     def _cycle_currency(self) -> None:
         cur = self.config.currency if self.config.currency in _CURRENCIES else "divine"
@@ -347,6 +393,7 @@ class App:
 
         win = self._settings_win
         if win is not None and win.winfo_exists():
+            win.deiconify()
             win.lift()
             win.focus_force()
             return
@@ -369,6 +416,7 @@ class App:
         c.settings_key = new["settings_key"]
         c.window_alpha = new["window_alpha"]
         c.auto_hide = new["auto_hide"]
+        c.hide_on_click = new["hide_on_click"]
         c.refresh_minutes = new["refresh_minutes"]
         c.clipboard_mode = new["clipboard_mode"]
         c.trade_enabled = new["trade_enabled"]
@@ -538,13 +586,15 @@ class App:
 
                 self._engine = create_default_engine()
             except Exception as exc:
-                self._busy = False
-                self.queue.put(("status", f"OCR ใช้ไม่ได้: {exc}"))
+                self.queue.put(("scan_failed", f"OCR ใช้ไม่ได้: {exc}"))
                 return
         try:
             from .capture import capture_game
             from .scan import scan_lines
 
+            if self._discard_scan:
+                self.queue.put(("show", (epoch, [])))
+                return
             image, x, y = capture_game()
             result = self._engine.recognize(image)
             if x or y:
@@ -555,8 +605,7 @@ class App:
             rows = scan_lines(self.repo, result)
             self.queue.put(("show", (epoch, rows)))
         except Exception as exc:
-            self._busy = False
-            self.queue.put(("status", f"สแกนพลาด: {exc}"))
+            self.queue.put(("scan_failed", f"สแกนพลาด: {exc}"))
 
     def _icon_scan_once(self, epoch: int) -> None:
         """จำรูปหน้าต่างเกมครั้งเดียว. ครั้งแรกสุดต้องโหลดรูปไอคอนก่อน (~12 MB, เก็บไว้ในเครื่อง)."""
@@ -577,7 +626,11 @@ class App:
             if store is None:
                 store = self._icon_store = IconStore(os.path.join(data_dir(), "icons"))
             library = store.load(index, lambda done, total: self.queue.put(
-                ("status", f"กำลังโหลดรูปไอคอน {done}/{total} (โหลดครั้งแรกครั้งเดียว)…")))
+                ("scan_progress", f"กำลังโหลดรูปไอคอน {done}/{total} (โหลดครั้งแรกครั้งเดียว)…")))
+            if self._discard_scan:
+                # A click during the initial icon download cancels this capture.
+                self.queue.put(("show_icons", (epoch, (0, []))))
+                return
             if len(library) == 0:
                 raise RuntimeError("โหลดรูปไอคอนไม่ได้ — เช็คเน็ต แล้วกดใหม่")
             image, x, y = capture_game()
@@ -586,13 +639,13 @@ class App:
             self.queue.put(("show_icons", (epoch, (grids, rows))))
         except Exception as exc:
             print(f"[icons] {exc!r}")
-            self._busy = False
-            self.queue.put(("status", f"จำรูปไม่ได้: {exc}"))
+            self.queue.put(("scan_failed", f"จำรูปไม่ได้: {exc}"))
 
     # ---- rendering (Tk thread) ---------------------------------------------
 
     def _show_icons(self, grids: int, rows) -> None:
         if not rows:
+            self._watch_clicks(self._showing)
             self._status("ไม่เจอตารางช่องของ — เปิดหน้าต่าง Ritual / กระเป๋า / stash แล้วกดใหม่" if not grids
                          else "จำของในช่องไม่ได้เลย — เลื่อนเมาส์ออกจากไอเทมแล้วกดใหม่ หรือใช้ Ctrl+C")
             return
