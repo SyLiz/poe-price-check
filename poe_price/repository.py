@@ -37,6 +37,7 @@ class PriceRepository:
         types: tuple[str, ...] | None = None,
     ) -> None:
         self._league = league
+        self._epoch = 0
         self.timeout = timeout
         self.types = types if types is not None else ALL_TYPES
         self._lock = threading.Lock()
@@ -63,14 +64,25 @@ class PriceRepository:
     @league.setter
     def league(self, value: str) -> None:
         """เปลี่ยนลีก = ล้างราคาเดิมทันที — ไม่มีราคา ดีกว่าโชว์ราคาผิดลีก."""
+        self.switch_league(None, value)
+
+    @property
+    def league_epoch(self) -> int:
         with self._lock:
-            if value == self._league:
-                return
+            return self._epoch
+
+    def switch_league(self, expected: str | None, value: str) -> bool:
+        """Apply a suggested change only if the user has not selected another league."""
+        with self._lock:
+            if value == self._league or (expected is not None and self._league != expected):
+                return False
+            self._epoch += 1
             self._league = value
             self._parts = {}
             self._failed = set()
             self._snapshot = _EMPTY
             self._retries = 0
+            return True
 
     # ---- อ่านสถานะ (thread-safe) -------------------------------------------
 
@@ -108,7 +120,7 @@ class PriceRepository:
         คืน snapshot ปัจจุบัน — ถ้าลีกถูกเปลี่ยนระหว่างดึง ผลรอบนี้จะถูกทิ้ง."""
         types = only if only is not None else self.types
         with self._lock:
-            league = self._league
+            league, epoch = self._league, self._epoch
             self._started += 1
             ticket = self._started
             if only is None:
@@ -117,7 +129,7 @@ class PriceRepository:
             results = list(pool.map(lambda t: self._safe_fetch_type(league, t), types))
 
         with self._lock:
-            if league != self._league:
+            if epoch != self._epoch:
                 print(f"[PriceRepository] dropped late result of league {league!r}")
                 return self._snapshot
             fresh = False
@@ -125,14 +137,12 @@ class PriceRepository:
                 if ticket < self._applied.get(t, 0):
                     continue  # รอบที่เริ่มทีหลังได้ผลของหมวดนี้ไปก่อนแล้ว
                 self._applied[t] = ticket
-                if result is None:
+                if result is None or (not result and self._parts.get(t)):
                     self._failed.add(t)
                     continue
                 self._failed.discard(t)
                 fresh = True
-                # ได้ผลว่าง ๆ ทั้งที่เคยมีราคา = poe.ninja น่าจะสะดุดชั่วคราว -> คงของเดิม
-                if result or t not in self._parts:
-                    self._parts[t] = result
+                self._parts[t] = result
             failed = tuple(t for t in self.types if t in self._failed)
             self._retries = self._retries + 1 if failed else 0
             if not fresh:
@@ -217,6 +227,8 @@ class PriceRepository:
 
     def _tick(self) -> None:
         with self._lock:
+            if self._stopped:
+                return
             failed = self._snapshot.failed
             due = time.monotonic() - self._full_at >= self._interval - 1
         try:

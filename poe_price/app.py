@@ -122,9 +122,8 @@ class App:
         self.queue.put(("leagues", index.names))
         old = self.repo.league
         new = index.successor(old)
-        if new is None:
+        if new is None or not self.repo.switch_league(old, new):
             return None
-        self.repo.league = new
         self.queue.put(("league_switched", (old, new)))
         return old
 
@@ -210,12 +209,16 @@ class App:
                 self.overlay.root.after(50, self._poll)
 
     def _handle(self, action: str, payload) -> None:
+        if action in ("show", "show_icons"):
+            self._busy = False
+            epoch, payload = payload
+            if epoch != self.repo.league_epoch:
+                return
         if action == "toggle":
             self._toggle()
         elif action == "icons":
             self._toggle_icons()
         elif action == "show_icons":
-            self._busy = False
             self._release_icons_later()
             self._show_icons(*payload)
         elif action == "currency":
@@ -226,7 +229,6 @@ class App:
             self.stop()
         elif action == "show":
             # ผลสแกนกลับมาแล้ว — วาดค้างไว้ (one-shot ไม่วน = ไม่กะพริบเลย)
-            self._busy = False
             self._popup = None
             self._icon_rows = None
             self._last_rows = payload
@@ -243,7 +245,9 @@ class App:
                 self._render_popup()
         elif action == "league_switched":
             old, new = payload
-            if self.config.league == old:  # ผู้ใช้ไม่ได้เปลี่ยนลีกเองระหว่างนั้น
+            if self._showing:
+                self._hide_all()
+            if self.config.league == old and self.repo.league == new:  # ผู้ใช้ไม่ได้เปลี่ยนลีกเองระหว่างนั้น
                 self.config.league = new
                 self._save_config()
 
@@ -267,7 +271,7 @@ class App:
             return
         self._busy = True
         self._status("กำลังอ่าน…")
-        threading.Thread(target=self._scan_once, daemon=True).start()
+        threading.Thread(target=self._scan_once, args=(self.repo.league_epoch,), daemon=True).start()
 
     def _toggle_icons(self) -> None:
         """ปุ่มจำรูป: โชว์ผลจำรูปอยู่ -> ซ่อน. ไม่งั้นจำรูปใหม่หนึ่งครั้ง."""
@@ -282,8 +286,9 @@ class App:
         self._busy = True
         self._status("กำลังจำรูป…")
         # รอให้จอวาดใหม่โดยไม่มีป้ายเดิมก่อนค่อยจับภาพ
+        epoch = self.repo.league_epoch
         self.overlay.root.after(80, lambda: threading.Thread(
-            target=self._icon_scan_once, daemon=True).start())
+            target=self._icon_scan_once, args=(epoch,), daemon=True).start())
 
     def _release_icons_later(self) -> None:
         """นับเวลาทิ้งคลังไอคอนใหม่ทุกครั้งที่จำรูปเสร็จ."""
@@ -302,6 +307,7 @@ class App:
         """ล้างป้ายทุกแบบออกจากจอ + ยกเลิกตัวจับเวลา."""
         self._cancel_hide()
         self.overlay.clear()
+        self._last_rows = None
         self._showing = False
         self._popup = None
         self._icon_rows = None
@@ -373,6 +379,7 @@ class App:
             self._start_hotkeys()  # ลงทะเบียนปุ่มใหม่
         if league_changed:
             self.repo.league = c.league
+            self._hide_all()
             self._refresh_now()
         elif self._popup is not None:
             self._render_popup()
@@ -466,7 +473,7 @@ class App:
                 self._trade = TradeClient()
             self._popup["trade"] = "กำลังถามราคาเทรด…"
             threading.Thread(target=self._trade_worker,
-                             args=(self._popup_token, item, snap), daemon=True).start()
+                             args=(self._popup_token, item, snap, self.config.league), daemon=True).start()
         self._render_popup()
 
     def _render_popup(self) -> None:
@@ -499,12 +506,12 @@ class App:
         # ป้ายไม่ควรค้างบังจอตอนเล่น — ซ่อนเองเสมอ ไม่ขึ้นกับ auto_hide ของ F9/F7
         self._hide_after(_POPUP_SECONDS)
 
-    def _trade_worker(self, token: int, item, snap) -> None:
+    def _trade_worker(self, token: int, item, snap, league: str) -> None:
         """ถามราคาเทรด GGG บน background thread — ห้ามให้ exception หลุด (ป้ายจะค้าง "กำลังถาม…")."""
         from .trade import TradeError
 
         try:
-            price = self._trade.price_unique(self.repo.league, item.name, item.base_type,
+            price = self._trade.price_unique(league, item.name, item.base_type,
                                              item.corrupted, snap)
             result = price if price is not None else "ไม่มีคนขายแบบซื้อได้ทันที"
         except TradeError as exc:
@@ -515,7 +522,7 @@ class App:
 
     # ---- worker (รันบน background thread) ----------------------------------
 
-    def _scan_once(self) -> None:
+    def _scan_once(self, epoch: int) -> None:
         """สแกนทั้งจอ "ครั้งเดียว" แล้วส่งผลกลับ Tk thread. ไม่วนลูป ไม่ล้างจอซ้ำ = ไม่กะพริบ."""
         if self._engine is None:
             try:
@@ -532,12 +539,12 @@ class App:
 
             rows = scan_lines(self.repo, self._engine.recognize(capture_screen()))
             self._dump_debug(rows)
-            self.queue.put(("show", rows))
+            self.queue.put(("show", (epoch, rows)))
         except Exception as exc:
             self._busy = False
             self.queue.put(("status", f"สแกนพลาด: {exc}"))
 
-    def _icon_scan_once(self) -> None:
+    def _icon_scan_once(self, epoch: int) -> None:
         """จำรูปทั้งจอครั้งเดียว. ครั้งแรกสุดต้องโหลดรูปไอคอนก่อน (~12 MB, เก็บไว้ในเครื่อง)."""
         try:
             import os
@@ -559,7 +566,7 @@ class App:
                 raise RuntimeError("โหลดรูปไอคอนไม่ได้ — เช็คเน็ต แล้วกดใหม่")
             grids, rows = scan_icons(capture_screen(), library, index, foreground_window_rect())
             self._dump_icons(grids, rows)
-            self.queue.put(("show_icons", (grids, rows)))
+            self.queue.put(("show_icons", (epoch, (grids, rows))))
         except Exception as exc:
             print(f"[icons] {exc!r}")
             self._busy = False
