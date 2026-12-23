@@ -2,9 +2,9 @@
 
 ผูกทุกชิ้นเข้าด้วยกัน:
   - PriceRepository  : ดึง/รีเฟรชราคาเบื้องหลัง
-  - HotkeyListener   : F9 แสดง/ซ่อนราคา, F7 จำรูปในตาราง, F6 สลับหน่วยเงิน, F8 ตั้งค่า, Ctrl+Alt+Q ออก
-  - one-shot scan    : กด F9 = จับภาพ -> OCR -> จับคู่ราคา "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
-  - จำรูป (icon_scan)  : กด F7 = จับภาพ -> จำไอคอนในช่อง Ritual/กระเป๋า/stash -> ราคาในแต่ละช่อง
+  - HotkeyListener   : F2 แสดง/ซ่อนราคา, F3 จำรูปในตาราง, F6 สลับหน่วยเงิน, F8 ตั้งค่า, Ctrl+Alt+Q ออก
+  - one-shot scan    : กด F2 = จับภาพ -> OCR -> จับคู่ราคา "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
+  - จำรูป (icon_scan)  : กด F3 = จับภาพ -> จำไอคอนในช่อง Ritual/กระเป๋า/stash -> ราคาในแต่ละช่อง
   - Overlay (Tk)     : วาดราคาข้างขวาของแต่ละชิ้น
 
 threading: Tk อยู่ main thread เท่านั้น. hotkey/worker thread สื่อสารกลับ Tk
@@ -168,11 +168,11 @@ class App:
         self._hotkeys = HotkeyListener({
             _HK_SETTINGS: (0, key_name_to_vk(c.settings_key, _VK_F8), lambda: self.queue.put(("settings", None))),
             _HK_QUIT: (MOD_CONTROL | MOD_ALT, _VK_Q, lambda: self.queue.put(("quit", None))),
-            _HK_TOGGLE: (0, key_name_to_vk(c.toggle_key, 0x78),
+            _HK_TOGGLE: (0, key_name_to_vk(c.toggle_key, 0x71),
                          lambda: self.queue.put(("toggle", None))),
             _HK_CURRENCY: (0, key_name_to_vk(c.currency_key, 0x75),
                            lambda: self.queue.put(("currency", None))),
-            _HK_ICONS: (0, key_name_to_vk(c.icon_key, 0x76),
+            _HK_ICONS: (0, key_name_to_vk(c.icon_key, 0x72),
                         lambda: self.queue.put(("icons", None))),
         })
         self._hotkeys.start()
@@ -584,7 +584,7 @@ class App:
         self._last_rows = None
         self._icon_rows = None
         self._status(f"Ctrl+C: {q.title} — {self.config.toggle_key} ซ่อน")
-        # ป้ายไม่ควรค้างบังจอตอนเล่น — ซ่อนเองเสมอ ไม่ขึ้นกับ auto_hide ของ F9/F7
+        # ป้ายไม่ควรค้างบังจอตอนเล่น — ซ่อนเองเสมอ ไม่ขึ้นกับ auto_hide ของ F2/F3
         self._hide_after(_POPUP_SECONDS)
 
     def _trade_worker(self, token: int, item, snap, league: str) -> None:

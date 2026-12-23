@@ -37,13 +37,13 @@ class AppConfig:
     currency: str = "divine"            # หน่วยที่จะแสดง: "divine" | "exalted" | "chaos"
     show_unmatched: bool = False        # โชว์บรรทัดที่จับคู่ไม่ได้ด้วยไหม
     window_alpha: int = 190             # ความโปร่งแสงของ overlay (0-255; มาก=ทึบ)
-    # ปุ่มลัด (ชื่อปุ่ม เช่น "F9") — ตั้งได้ผ่านหน้า Settings.
-    # default เลี่ยง F5 (มักชนปุ่มในเกม) ใช้ F9/F6
-    toggle_key: str = "F9"
+    # ปุ่มลัด (ชื่อปุ่ม เช่น "F2") — ตั้งได้ผ่านหน้า Settings.
+    # default เลี่ยง F5 (มักชนปุ่มในเกม) ใช้ F2/F6
+    toggle_key: str = "F2"
     currency_key: str = "F6"
-    icon_key: str = "F7"                # จำรูปไอคอนในตาราง (Ritual / กระเป๋า / stash)
+    icon_key: str = "F3"                # จำรูปไอคอนในตาราง (Ritual / กระเป๋า / stash)
     settings_key: str = "F8"            # เปิดหน้าตั้งค่า (F8 ชนปุ่มถ่ายภาพหน้าจอของเกม -> ให้เปลี่ยนได้)
-    auto_hide: int = 30                 # ราคาจาก F9/F7 หายเองกี่วินาที (0 = ค้างจนกดปุ่มซ้ำ)
+    auto_hide: int = 30                 # ราคาจาก F2/F3 หายเองกี่วินาที (0 = ค้างจนกดปุ่มซ้ำ)
     floating_button: bool = True
     button_position: tuple[int, int] | None = None
     hide_on_click: bool = True          # ซ่อนป้ายทันทีที่คลิก โดยเกมยังรับคลิกตามปกติ
@@ -120,8 +120,8 @@ class AppConfig:
             clipboard_mode=flag("clipboard_mode"),
             trade_enabled=flag("trade_enabled"),
         )
-        # ผู้ใช้เดิมอาจตั้ง F7 เป็นปุ่มอื่นไว้ก่อนมีโหมดจำรูป -> ย้ายปุ่มจำรูปไปปุ่มที่ว่าง
+        # ผู้ใช้เดิมอาจตั้ง F3 เป็นปุ่มอื่นไว้ก่อนมีโหมดจำรูป -> ย้ายปุ่มจำรูปไปปุ่มที่ว่าง
         used = (cfg.toggle_key, cfg.currency_key, cfg.settings_key)
         if cfg.icon_key in used:
-            cfg.icon_key = next(k for k in ("F7", "F10", "F11", "F12") if k not in used)
+            cfg.icon_key = next(k for k in ("F3", "F10", "F11", "F12") if k not in used)
         return cfg

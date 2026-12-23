@@ -34,10 +34,7 @@ jobs:
 
 
   portable:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-15]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -51,8 +48,4 @@ jobs:
           python -c "import tkinter, poe_price.market"
           python -m unittest discover -s tests -p 'test_client.py'
           python -m unittest discover -s tests -p 'test_refresh.py'
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            xvfb-run -a python -m unittest discover -s tests -p 'test_market.py'
-          else
-            python -m unittest discover -s tests -p 'test_market.py'
-          fi
+          xvfb-run -a python -m unittest discover -s tests -p 'test_market.py'

@@ -19,14 +19,20 @@ class SettingsKeyTests(unittest.TestCase):
             return AppConfig.load(path)
 
     def test_old_config_keeps_f8(self):
-        self.assertEqual(self.load({}).settings_key, "F8")
+        cfg = self.load({})
+        self.assertEqual((cfg.toggle_key, cfg.icon_key, cfg.currency_key, cfg.settings_key),
+                         ("F2", "F3", "F6", "F8"))
+
+    def test_saved_bindings_survive_upgrade(self):
+        cfg = self.load({"toggle_key": "F9", "icon_key": "F7", "currency_key": "F4"})
+        self.assertEqual((cfg.toggle_key, cfg.icon_key, cfg.currency_key), ("F9", "F7", "F4"))
 
     def test_changed_key_is_kept(self):
         self.assertEqual(self.load({"settings_key": "F10"}).settings_key, "F10")
 
     def test_icon_key_never_collides_with_settings_key(self):
-        cfg = self.load({"settings_key": "F7"})
-        self.assertEqual((cfg.settings_key, cfg.icon_key), ("F7", "F10"))
+        cfg = self.load({"settings_key": "F3"})
+        self.assertEqual((cfg.settings_key, cfg.icon_key), ("F3", "F10"))
 
 
 class RelaunchTests(unittest.TestCase):

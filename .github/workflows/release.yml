@@ -75,6 +75,10 @@ jobs:
         shell: pwsh
         run: Copy-Item "dist/PoE Price Check/PoE Price Check.exe" "dist/PoE Price Check/Market - PoE Price Check.exe"
 
+      - name: Include license
+        shell: pwsh
+        run: Copy-Item LICENSE "dist/PoE Price Check/LICENSE"
+
       - name: Zip + SHA256
         shell: pwsh
         run: |

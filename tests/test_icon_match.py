@@ -321,9 +321,9 @@ class TestIconKeyConfig(unittest.TestCase):
             return AppConfig.load(path)
 
     def test_default_and_conflict_with_old_settings(self):
-        self.assertEqual(self.load("{}").icon_key, "F7")
-        old = self.load('{"toggle_key": "F7", "currency_key": "F10"}')
-        self.assertEqual((old.toggle_key, old.currency_key, old.icon_key), ("F7", "F10", "F11"))
+        self.assertEqual(self.load("{}").icon_key, "F3")
+        old = self.load('{"toggle_key": "F3", "currency_key": "F10"}')
+        self.assertEqual((old.toggle_key, old.currency_key, old.icon_key), ("F3", "F10", "F11"))
 
 
 if __name__ == "__main__":
