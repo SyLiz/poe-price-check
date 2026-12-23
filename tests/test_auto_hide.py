@@ -47,6 +47,7 @@ class FakeOverlay:
 
 
 class Quote:
+    quantity = 1
     title, note, trade = "Divine Orb", None, False
 
     def total(self, unit):

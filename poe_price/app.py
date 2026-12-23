@@ -90,6 +90,7 @@ class App:
             self._tray = Tray(lambda action: self.queue.put((action, None)))
         except OSError as exc:
             print(f"[tray] {exc!r}")  # Hotkeys and timed hiding still work.
+        self._configure_button()
         self._start_hotkeys()
         self.repo.on_update(self._on_prices)
         # ดึงราคาครั้งแรกแบบ background (ไม่บล็อกหน้าจอ) + บอกสถานะจริงว่าได้/ไม่ได้
@@ -225,6 +226,10 @@ class App:
                 self.overlay.root.after(delay, self._poll)
 
     def _handle(self, action: str, payload) -> None:
+        if action == "button_moved":
+            self.config.button_position = payload
+            self._save_config()
+            return
         if action == "dismiss":
             if self._busy:
                 self._discard_scan = True
@@ -388,6 +393,23 @@ class App:
 
     # ---- settings ----------------------------------------------------------
 
+    def _configure_button(self) -> None:
+        if not self._tray:
+            return
+        if self.config.floating_button and not self._tray.button:
+            from .floating import FloatingButton
+
+            try:
+                self._tray.button = FloatingButton(
+                    self._tray.icon, self.config.button_position, self._tray.dispatch,
+                    lambda pos: self.queue.put(("button_moved", pos)))
+            except OSError as exc:
+                print(f"[floating button] {exc!r}")
+                self.queue.put(("status", "เปิดปุ่มลอยไม่ได้ ยังใช้ปุ่มลัดได้ตามปกติ"))
+        elif not self.config.floating_button and self._tray.button:
+            self._tray.button.close()
+            self._tray.button = None
+
     def _open_settings(self) -> None:
         from .settings import open_settings
 
@@ -417,6 +439,8 @@ class App:
         c.window_alpha = new["window_alpha"]
         c.auto_hide = new["auto_hide"]
         c.hide_on_click = new["hide_on_click"]
+        c.floating_button = new["floating_button"]
+        self._configure_button()
         c.refresh_minutes = new["refresh_minutes"]
         c.clipboard_mode = new["clipboard_mode"]
         c.trade_enabled = new["trade_enabled"]
@@ -533,7 +557,7 @@ class App:
         self._render_popup()
 
     def _render_popup(self) -> None:
-        from .clip_price import divine_to, fmt_price
+        from .clip_price import divine_to, fmt_price, fmt_stack
         from .trade import TradePrice
 
         popup = self._popup
@@ -544,7 +568,8 @@ class App:
         y = max(20, popup["pos"][1])
         total = q.total(unit)
         if total is not None:
-            items = [OverlayItem(x, y, fmt_price(total), unit=unit, label=f"{q.title} · ninja")]
+            price = fmt_stack(total, q.quantity) if q.quantity > 1 else fmt_price(total)
+            items = [OverlayItem(x, y, price, unit=unit, label=f"{q.title} · ninja")]
         else:
             items = [OverlayItem(x, y, q.note or "?", color="#9aa0a6", label=q.title)]
         trade = popup["trade"]
@@ -712,11 +737,14 @@ class App:
         """แปลงผลสแกนเป็นป้ายราคา — วาด "ข้างขวาของแต่ละชิ้น" (ใช้ได้ทั้ง list และ grid).
         พิกัด OCR อิงมุมซ้ายบนของภาพที่จับ จึงบวก offset ของ region (ถ้าล็อกพื้นที่ไว้)
         ให้กลายเป็นพิกัดจอจริง."""
-        from .clip_price import fmt_price
+        from .clip_price import fmt_stack
         from .specials import match_special
 
         off_x, off_y = (region[0], region[1]) if region is not None else (0, 0)
         items: list[OverlayItem] = []
+        totals = [r.total(unit) for r in rows if r.matched and r.result.entry.has_market_data
+                  and match_special(r.line.text) is None]
+        best = max(totals) if len(totals) > 1 else None
         for r in rows:
             bx, by, bw, bh = r.line.bbox
             x = off_x + bx + bw + 8       # ชิดขวาของชื่อชิ้นนั้น
@@ -734,9 +762,9 @@ class App:
                     items.append(OverlayItem(x, y, "?", color="#9aa0a6"))
                     continue
                 value = r.total(unit)
-                qty = f"{r.quantity}x " if r.quantity > 1 else ""
-                # text = ตัวเลขล้วน, unit = ไว้ให้ overlay เลือกไอคอน (ไม่โชว์เป็นตัวอักษร)
-                items.append(OverlayItem(x, y, f"{qty}{fmt_price(value)}", unit=unit))
+                color = "#45ff76" if value == best and value > 0 else "#ffffff"
+                items.append(OverlayItem(x + 30, y, fmt_stack(value, r.quantity), unit=unit,
+                                         color=color, row_left=off_x + bx))
             elif r.result.is_gem:
                 items.append(OverlayItem(x, y, "?", color="#9aa0a6"))
         return items

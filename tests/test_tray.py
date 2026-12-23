@@ -48,6 +48,19 @@ class TrayTests(unittest.TestCase):
             self.assertFalse(self.icon.watching)
             self.assertEqual(self.devices.call_count, 2)
 
+    def test_floating_button_click_does_not_also_dismiss(self):
+        self.icon.button = Mock()
+        self.icon.watch_clicks(True)
+        with patch.object(tray, "_default", return_value=0), \
+                patch.object(tray, "_button_down", return_value=True):
+            self.icon.button.pointer_over.return_value = True
+            self.event(tray._WM_INPUT, 0)
+            self.dispatch.assert_not_called()
+            self.assertTrue(self.icon.watching)
+            self.icon.button.pointer_over.return_value = False
+            self.event(tray._WM_INPUT, 0)
+            self.dispatch.assert_called_once_with("dismiss")
+
     def test_click_opens_settings_and_right_click_selects_command(self):
         self.event(tray._TRAY, 0x202)
         self.dispatch.assert_called_once_with("settings")

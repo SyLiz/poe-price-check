@@ -75,6 +75,8 @@ def open_help(parent: tk.Misc, config: AppConfig) -> tk.Toplevel:
 
     add("เคล็ดลับ", "h")
     add(f"•  เลื่อนหน้า/เปลี่ยนของ แล้วกด {config.toggle_key} ใหม่ เพื่ออ่านอีกรอบ")
+    add("•  6 (2 each) คือราคารวมประมาณ 6 จาก 3 ชิ้น ชิ้นละ 2 สีเขียวคือยอดรวมสูงสุด")
+    add("•  ปุ่มลอย Divine Orb คลิกซ้ายอ่านชื่อ คลิกขวาจำรูป ลากเพื่อย้ายตำแหน่ง")
     add("•  คลิกเมาส์เพื่อซ่อนราคาได้ เปิดหรือปิดได้ในแท็บราคาและหน้าจอ")
     add("•  คลิกไอคอน Divine Orb ข้างนาฬิกาเพื่อตั้งค่า คลิกขวาเพื่อเปิดเมนู")
     add("•  ถ้าปุ่มชนกับเกม เปลี่ยนได้ในแท็บปุ่มลัด")
@@ -172,6 +174,9 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     click = tk.BooleanVar(win, config.hide_on_click)
     ttk.Checkbutton(general, text="ซ่อนป้ายราคาทันทีเมื่อคลิกเมาส์", variable=click).grid(
         row=5, column=0, columnspan=2, sticky="w", pady=6)
+    floating = tk.BooleanVar(win, config.floating_button)
+    ttk.Checkbutton(general, text="แสดงปุ่มลอย  ·  คลิกซ้ายอ่านชื่อ  คลิกขวาจำรูป",
+                    variable=floating).grid(row=6, column=0, columnspan=2, sticky="w", pady=4)
     msg = ttk.Label(body, foreground="#a52719")
 
     if on_refresh:
@@ -182,7 +187,7 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
             on_refresh()
             msg.configure(text="ดูสถานะการอัปเดตที่มุมซ้ายบนของจอ", foreground="#155b50")
         ttk.Button(general, text="ดึงราคาใหม่ตอนนี้", command=refresh_now).grid(
-            row=6, column=1, sticky="ew", pady=(8, 0))
+            row=7, column=1, sticky="ew", pady=(8, 0))
 
     shortcuts = {}
     for i, (field, label) in enumerate((("toggle_key", "อ่านชื่อและแสดงราคา"),
@@ -222,7 +227,7 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
         result = dict(chosen, league=league.get().strip() or config.league,
                       currency=currency.get(), window_alpha=round(alpha.get()),
                       auto_hide=times[hide.get()], hide_on_click=click.get(),
-                      refresh_minutes=int(refresh.get()),
+                      floating_button=floating.get(), refresh_minutes=int(refresh.get()),
                       clipboard_mode=clip.get(), trade_enabled=clip.get() and trade.get())
         win.destroy()
         on_save(result)

@@ -44,6 +44,8 @@ class AppConfig:
     icon_key: str = "F7"                # จำรูปไอคอนในตาราง (Ritual / กระเป๋า / stash)
     settings_key: str = "F8"            # เปิดหน้าตั้งค่า (F8 ชนปุ่มถ่ายภาพหน้าจอของเกม -> ให้เปลี่ยนได้)
     auto_hide: int = 30                 # ราคาจาก F9/F7 หายเองกี่วินาที (0 = ค้างจนกดปุ่มซ้ำ)
+    floating_button: bool = True
+    button_position: tuple[int, int] | None = None
     hide_on_click: bool = True          # ซ่อนป้ายทันทีที่คลิก โดยเกมยังรับคลิกตามปกติ
     refresh_minutes: int = 10           # ดึงราคาใหม่ทุกกี่นาที (5-10)
     # โหมด Ctrl+C: ผู้เล่นกด Ctrl+C บนไอเทมเอง -> ขึ้นราคาข้างเมาส์ (อ่าน clipboard อย่างเดียว)
@@ -94,6 +96,10 @@ class AppConfig:
         region = data.get("region")
         if not (isinstance(region, list) and len(region) == 4 and all(isinstance(n, int) for n in region)):
             region = None
+        position = data.get("button_position")
+        if not (isinstance(position, list) and len(position) == 2
+                and all(type(n) is int and abs(n) < 1_000_000 for n in position)):
+            position = None
         currency = text("currency")
         cfg = cls(
             league=text("league"),
@@ -107,6 +113,8 @@ class AppConfig:
             icon_key=text("icon_key"),
             settings_key=text("settings_key"),
             auto_hide=max(0, number("auto_hide")),
+            floating_button=flag("floating_button"),
+            button_position=tuple(position) if position else None,
             hide_on_click=flag("hide_on_click"),
             refresh_minutes=min(max(number("refresh_minutes"), REFRESH_CHOICES[0]), REFRESH_CHOICES[-1]),
             clipboard_mode=flag("clipboard_mode"),

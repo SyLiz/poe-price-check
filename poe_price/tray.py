@@ -10,25 +10,16 @@ import ctypes as c
 from ctypes import wintypes as w
 from pathlib import Path
 
-_user = c.WinDLL("user32", use_last_error=True)
+from .win32 import (_bind, _create, _cursor, _default, _destroy, _instance, _register,
+                    _unregister, _user, _WindowClass, _WNDPROC)
+
 _shell = c.WinDLL("shell32", use_last_error=True)
-_kernel = c.WinDLL("kernel32", use_last_error=True)
-_WNDPROC = c.WINFUNCTYPE(w.LPARAM, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 _TRAY = 0x8001  # WM_APP + 1
 _WM_INPUT = 0x00FF
 _MOUSE_DOWN = 0x0001 | 0x0004 | 0x0010 | 0x0040 | 0x0100  # L/R/middle/X1/X2
 _CLASS_NAME = "SyLiz.PoePriceCheck.Tray"
 _MENU = {1: ("ตั้งค่า", "settings"), 2: ("อัปเดตราคา", "refresh"),
          3: ("ซ่อนราคา", "dismiss"), 4: ("ปิดโปรแกรม", "quit")}
-
-
-class _WindowClass(c.Structure):
-    _fields_ = [
-        ("style", w.UINT), ("proc", _WNDPROC), ("class_extra", c.c_int),
-        ("window_extra", c.c_int), ("instance", w.HINSTANCE), ("icon", w.HICON),
-        ("cursor", w.HANDLE), ("background", w.HBRUSH), ("menu", w.LPCWSTR),
-        ("name", w.LPCWSTR),
-    ]
 
 
 class _NotifyIcon(c.Structure):
@@ -55,19 +46,6 @@ class _MouseInput(c.Structure):
                 ("unused", w.DWORD * 4)]
 
 
-def _bind(lib, name, result, *args):
-    fn = getattr(lib, name)
-    fn.restype, fn.argtypes = result, args
-    return fn
-
-
-_instance = _bind(_kernel, "GetModuleHandleW", w.HINSTANCE, w.LPCWSTR)
-_register = _bind(_user, "RegisterClassW", w.ATOM, c.POINTER(_WindowClass))
-_unregister = _bind(_user, "UnregisterClassW", w.BOOL, w.LPCWSTR, w.HINSTANCE)
-_create = _bind(_user, "CreateWindowExW", w.HWND, w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD,
-                c.c_int, c.c_int, c.c_int, c.c_int, w.HWND, w.HMENU, w.HINSTANCE, c.c_void_p)
-_destroy = _bind(_user, "DestroyWindow", w.BOOL, w.HWND)
-_default = _bind(_user, "DefWindowProcW", w.LPARAM, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 _message = _bind(_user, "RegisterWindowMessageW", w.UINT, w.LPCWSTR)
 _notify = _bind(_shell, "Shell_NotifyIconW", w.BOOL, w.DWORD, c.POINTER(_NotifyIcon))
 _make_icon = _bind(_user, "CreateIconFromResourceEx", w.HICON, c.c_void_p, w.DWORD,
@@ -79,7 +57,6 @@ _track = _bind(_user, "TrackPopupMenu", w.UINT, w.HMENU, w.UINT, c.c_int, c.c_in
                c.c_int, w.HWND, c.c_void_p)
 _destroy_menu = _bind(_user, "DestroyMenu", w.BOOL, w.HMENU)
 _foreground = _bind(_user, "SetForegroundWindow", w.BOOL, w.HWND)
-_cursor = _bind(_user, "GetCursorPos", w.BOOL, c.POINTER(w.POINT))
 _post = _bind(_user, "PostMessageW", w.BOOL, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 _devices = _bind(_user, "RegisterRawInputDevices", w.BOOL, c.POINTER(_Device), w.UINT, w.UINT)
 _read = _bind(_user, "GetRawInputData", w.UINT, w.HANDLE, w.UINT, c.c_void_p,
@@ -96,6 +73,7 @@ def _button_down(handle: int) -> bool:
 class Tray:
     def __init__(self, dispatch):
         self.dispatch = dispatch
+        self.button = None
         self.watching = False
         self.hwnd = self.icon = None
         self._restart = _message("TaskbarCreated")
@@ -166,14 +144,18 @@ class Tray:
             self._add()
             return 0
         if msg == _WM_INPUT and self.watching and _button_down(lp):
-            self.watch_clicks(False)
-            self.dispatch("dismiss")
+            if not self.button or not self.button.pointer_over():
+                self.watch_clicks(False)
+                self.dispatch("dismiss")
         return _default(hwnd, msg, wp, lp)
 
     def close(self):
         if not self._callback:
             return
         self.watch_clicks(False)
+        if self.button:
+            self.button.close()
+            self.button = None
         if self.icon:
             _notify(2, c.byref(self.data))  # NIM_DELETE
             _free_icon(self.icon)

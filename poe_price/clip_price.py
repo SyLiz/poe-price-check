@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from .client import variant_key
 from .item_text import ParsedItem
@@ -53,6 +53,22 @@ def fmt_price(value: float) -> str:
     """ตัวเลขราคาบนป้าย: โชว์ทศนิยมครบ ไม่ปัด, หลักพันใส่คอมมา (134,054.2), ไม่มีเลขแบบ 1e+05.
     10 หลักสำคัญ = ตัดแค่เศษคลาดเคลื่อนของ float (0.1 * 3 -> 0.30000000000000004)."""
     return f"{Decimal(f'{value:.10g}'):,f}"
+
+
+def fmt_stack(total: float, quantity: int) -> str:
+    """Use the displayed unit price for the estimate so the label adds up."""
+    def display(amount: Decimal) -> str:
+        return f"{amount:,f}".rstrip("0").rstrip(".")
+
+    if total <= 0:
+        return "0"
+    unit = Decimal(f"{total / quantity:.12g}")
+    # Keep two significant digits for cheap items, including fractions of a Divine.
+    places = 1 if unit >= Decimal("0.5") else 1 - unit.adjusted()
+    each = unit.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    if quantity == 1:
+        return display(each)
+    return f"{display(each * quantity)} ({display(each)} each)"
 
 
 def divine_to(unit: str, divine: float, snapshot: PriceSnapshot) -> float:

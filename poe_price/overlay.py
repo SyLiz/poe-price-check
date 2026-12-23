@@ -103,7 +103,7 @@ def _img_dir() -> str:
 
 @dataclass(frozen=True, slots=True)
 class OverlayItem:
-    """ป้ายราคาหนึ่งอัน. text = ตัวเลข (เช่น "25.3" หรือ "2x 2.8" หรือ "?").
+    """ป้ายราคาหนึ่งอัน. text = ตัวเลข (เช่น "25.3" หรือ "2.8 (1.4 each)" หรือ "?").
     unit = หน่วยเงิน (divine/exalted/chaos) ไว้เลือกไอคอน; None = ไม่มีไอคอน."""
 
     x: float
@@ -112,6 +112,7 @@ class OverlayItem:
     unit: str | None = None
     color: str = "#ffd56b"  # เหลืองทองอ่านง่าย
     label: str | None = None  # ข้อความนำหน้าไอคอน (ป้ายโหมด Ctrl+C เช่น "Mageblood")
+    row_left: float | None = None  # OCR row start, used if the price would cross the right edge
     compact: bool = False     # ตัวเล็ก ให้พอดีช่องในตาราง (โหมดจำรูป)
 
 
@@ -138,6 +139,7 @@ class Overlay:
         self._visible = True
         self._icons = self._load_icons(_ICON_TARGET)
         self._small_icons = self._load_icons(_COMPACT_ICON)
+        self._row_icons = self._load_icons(32)
 
     def _load_icons(self, target: int) -> dict[str, tk.PhotoImage]:
         """โหลดไอคอน currency แล้วย่อให้สูง ~target. ถ้าหาไฟล์ไม่เจอก็คืน dict ว่าง
@@ -206,8 +208,39 @@ class Overlay:
         if items:
             self._set_visible(True)
 
+    def _draw_price_row(self, tag: str, it: OverlayItem) -> None:
+        """Stack total and unit price on a rounded, high-contrast background."""
+        c = self.canvas
+        icon = self._row_icons.get(it.unit)
+        label = it.text if icon else f"{it.text} {it.unit}"
+        x = it.x
+        if icon:
+            c.create_image(x, it.y, image=icon, anchor="w", tags=tag)
+            x += icon.width() + 8
+        c.create_text(x, it.y, text=label, anchor="w", fill=it.color,
+                      font=("Consolas", -24, "bold"), tags=tag)
+        left, top, right, bottom = c.bbox(tag)
+        x0, y0, x1, y1 = left - 7, top - 6, right + 10, bottom + 6
+        radius = 7
+        bg = c.create_polygon(
+            x0 + radius, y0, x1 - radius, y0, x1, y0, x1, y0 + radius,
+            x1, y1 - radius, x1, y1, x1 - radius, y1, x0 + radius, y1,
+            x0, y1, x0, y1 - radius, x0, y0 + radius, x0, y0,
+            smooth=True, fill="#14161b", outline="", tags=tag)
+        c.tag_lower(bg)
+        width, height = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        dx = 0
+        if x1 > width - 4:
+            # Prefer the other side of the name over clipping the price.
+            dx = max(4 - x0, min(it.row_left - 15, width - 4) - x1)
+        dy = max(2 - y0, min(0, height - 2 - y1))
+        c.move(tag, dx, dy)
+
     def _draw_item(self, index: int, it: OverlayItem) -> None:
         tag = f"it{index}"
+        if it.row_left is not None:
+            self._draw_price_row(tag, it)
+            return
         icons = self._small_icons if it.compact else self._icons
         icon = icons.get(it.unit) if it.unit else None
         font = _COMPACT_FONT if it.compact else _FONT
