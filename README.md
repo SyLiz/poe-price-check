@@ -1,20 +1,37 @@
-# PoE Price Check
+# PoE Price Check · SyLiz
 
-ตัวช่วยเช็คราคา currency / รางวัล / alloy ของ **Path of Exile 2** — อ่านรายการของบนหน้าจอ
-ด้วย OCR แล้วโชว์ราคาจาก poe.ninja ทับไว้ข้าง ๆ ของแต่ละชิ้น
+Fork ของ [Nokranger v0.1.13](https://github.com/nokranger/poe-price-check/releases/tag/v0.1.13) สำหรับเช็กราคา Path of Exile 2 จาก poe.ninja อ่าน [ผลตรวจรุ่นต้นทางและ PR ทั้งสี่](docs/review-th.md) และ [ข้อมูลที่โปรแกรมใช้](SECURITY.md)
 
-- **price core** (ดึงราคา + fuzzy match): ไม่มี dependency เลย ใช้ stdlib ล้วน
-- **OCR** (อ่านหน้าจอ): จับภาพด้วย ctypes + ใช้ **Windows OCR ในตัว Windows** (ไม่ต้องลง engine แยก)
-- **overlay**: tkinter + ctypes — โปร่งแสง คลิกทะลุ มี hotkey + หน้า Settings
+## เลือกวิธีเช็กราคา
 
-> 🔒 ปลอดภัยทั้งต่อเครื่องและต่อบัญชีเกม — อ่าน [SECURITY.md](SECURITY.md)
-> (อ่านหน้าจออย่างเดียว ไม่ยุ่งกับหน่วยความจำ/ไฟล์/เครือข่ายของเกม)
+| วิธี | เปิดจากซอร์ส | ใช้ได้บน |
+|---|---|---|
+| ตลาด ค้นชื่อหรือวางไอเทม | `python run.py --market` | Windows และ Linux ที่ทดสอบแล้ว ออกแบบให้ใช้ได้บน macOS ด้วย |
+| Overlay แสดงราคาข้างของในเกม | `py run.py` | Windows 10/11 บนจอหลัก |
+| Terminal | `python -m poe_price -s "Divine Orb"` | Python 3.12 ขึ้นไป |
 
-[![Support on YouTube](https://img.shields.io/badge/❤_Support-Join_Nokranger_on_YouTube-red?logo=youtube&logoColor=white)](https://www.youtube.com/c/NokrangerChannel/join)
+### เปิดตลาด
 
-ของฟรี 100% — ถ้าชอบและอยากสนับสนุนการพัฒนา **สมัครสมาชิกช่อง [Nokranger บน YouTube](https://www.youtube.com/c/NokrangerChannel/join)** ได้ (ไม่บังคับ ทุกฟีเจอร์ใช้ได้ฟรีเสมอ) 🙏
+ใช้ Python 3.12 ขึ้นไปพร้อม Tk และฟอนต์ไทย เช่น Noto Sans Thai บน Linux
+ถ้าใช้ Ubuntu และยังไม่มี Tk ให้ติดตั้งแพ็กเกจ `python3-tk` ก่อน
 
----
+```sh
+git clone https://github.com/SyLiz/poe-price-check.git
+cd poe-price-check
+python3 run.py --market
+```
+
+บน Windows ใช้ `py run.py --market` หรือเปิด `Market - PoE Price Check.exe` ในชุด onedir
+บน Linux และ macOS เปิด `python3 run.py` ก็เข้าตลาดโดยตรง
+
+![ค้นหา Orb ในหน้าตลาด](docs/market.png)
+
+เลือกลีก พิมพ์ชื่อภาษาอังกฤษ หรือกด **วางไอเทม** เพื่อวางข้อความจากเกม กรอกจำนวนเพื่อดูราคารวมทั้งสามสกุล คลิกหัวคอลัมน์เพื่อเรียงราคา กด Ctrl+F หรือ Cmd+F เพื่อค้นหา Esc เพื่อล้าง และ F5 เพื่ออัปเดต
+ราคามาจากตลาดรวม ไม่ได้ประเมินม็อดเฉพาะชิ้น ขีดแสดงว่าไม่มีข้อมูล หน้านี้อัปเดตทุก 10 นาที ไม่จับภาพ ไม่เฝ้าคลิปบอร์ด และไม่ส่งคำค้นหรือข้อความที่วางไปยังเซิร์ฟเวอร์
+
+## Overlay บน Windows
+
+ปิด overlay ตัวเดิมก่อนเปิด fork นี้ การตั้งค่าแยกไว้ใน `%LOCALAPPDATA%\PoePriceCheckSyLiz` เพื่อไม่สืบทอดสิทธิ์อ่านคลิปบอร์ดจากรุ่นก่อน โหมด Ctrl+C และ Trade ปิดไว้จนกว่าจะเปิดเองใน F8 → ความเป็นส่วนตัว
 
 ## ภาพตัวอย่าง (Screenshots)
 
@@ -33,7 +50,7 @@
 
 หน้าตั้งค่า (กด F8) — เลือกลีก / หน่วยเงิน / ปุ่มลัด / ความทึบ / ปิดโปรแกรม:
 
-![settings](docs/setting.png)
+![settings](docs/settings-fork.png)
 
 **ใหม่ (v0.1.6) — เช็คข่าวลือ Expedition (Island Rumours):** เอาเมาส์ชี้ **Expedition Logbook**
 ให้ข่าวลือโชว์ → กด **F9** → ตารางบอกว่าแต่ละข่าวลือไป **แมพไหน / มอดเด่นอะไร / เทียร์ความคุ้ม**
@@ -58,15 +75,7 @@
 
 ## แบบที่ 1 — ไฟล์ .exe (ง่ายสุด สำหรับผู้ใช้ทั่วไป)
 
-เหมาะกับคนที่อยากใช้เลย ไม่ต้องลงอะไร
-
-1. โหลด **zip** จากหน้า [Releases](https://github.com/nokranger/poe-price-check/releases/latest) → แตก zip → เปิด `PoE Price Check.exe` ข้างใน
-   - ไฟล์ใน Releases **build อัตโนมัติบน GitHub Actions จากซอร์สโค้ดตรง ๆ** (ไม่ได้ build บนเครื่องส่วนตัว)
-     พร้อม attestation พิสูจน์ได้ว่าตรงกับซอร์ส: `gh attestation verify <ไฟล์ zip> --repo nokranger/poe-price-check`
-2. **ดับเบิลคลิก** เปิดได้เลย — ไม่ต้องลง Python, ไม่มีหน้าต่าง cmd
-   - ครั้งแรก Windows SmartScreen อาจเตือน "Unknown publisher" → กด **More info → Run anyway**
-   - แอนตี้ไวรัสบางตัวอาจเตือน (false positive ของไฟล์ PyInstaller ที่ไม่ได้เซ็น) → อนุญาตได้
-3. เข้าเกม เปิดหน้าต่างของ/ค่าเงิน แล้วกด **F9** ราคาจะโผล่ข้างของแต่ละชิ้น
+ใช้ชุดที่ build จาก fork นี้ เช่น `build-onedir.bat` แล้วแตก ZIP ก่อนเปิด `PoE Price Check.exe` หรือเปิด `Settings - PoE Price Check.exe` เพื่อปรับค่าก่อนเล่น ZIP จากต้นทาง v0.1.13 ไม่มีการแก้ไขของ fork นี้ หากระบบเตือนให้หยุดตรวจแหล่งที่มาและผลสแกนก่อนเปิด
 
 ## แบบที่ 2 — รันจาก source (สำหรับสายเทค / อยากตรวจสอบโค้ดเอง)
 
@@ -76,8 +85,8 @@
 
 ```bash
 # 1. โหลดโค้ด (git clone หรือ Download ZIP จาก GitHub)
-git clone <repo-url>
-cd POE
+git clone https://github.com/SyLiz/poe-price-check.git
+cd poe-price-check
 
 # 2. ติดตั้ง dependency (winrt สำหรับ OCR — price core เฉย ๆ ไม่ต้องลงอะไร)
 py -m pip install -r requirements.txt
@@ -93,10 +102,10 @@ py run.py
 py -m poe_price "Conquerors of Wraeclast" -s "Divine Orb"
 py -m poe_price "Conquerors of Wraeclast" --top 20          # โชว์ 20 อันดับแพงสุด
 
-# จับภาพหน้าจอ -> อ่านราคา แสดงใน terminal
+# เครื่องมือวินิจฉัยนี้อ่านทั้งจอหลักและพิมพ์ผลใน terminal ระวังข้อมูลส่วนตัว
 py -m poe_price.scan "Conquerors of Wraeclast"
 
-# ทดสอบว่า OCR ใช้ได้
+# ทดสอบ OCR ด้วยภาพว่าง
 py run.py --selftest        # ต้องขึ้น "SELFTEST OK"
 ```
 
@@ -111,14 +120,11 @@ py -m PyInstaller --onefile --windowed --name "PoE Price Check" ^
   --add-data "img;img" --collect-all winrt --collect-submodules poe_price run.py
 ```
 
-- `--windowed` = ไม่มีหน้าต่าง cmd (log ไปที่ `%LOCALAPPDATA%\PoePriceHelper\log.txt`)
+- `--windowed` = ไม่มีหน้าต่าง cmd (log ไปที่ `%LOCALAPPDATA%\PoePriceCheckSyLiz\log.txt`)
 - `--collect-all winrt` = ฝัง Windows OCR binding (จำเป็น ไม่งั้น OCR พังในไฟล์ .exe)
 - build จาก `run.py` (ไม่ใช่ `poe_price/app.py` ตรง ๆ — ไม่งั้น relative import พัง)
 
-**โดน antivirus เตือน?** เป็น false positive ของ PyInstaller (ไฟล์ใหม่ + ไม่ได้เซ็น) ลดได้โดย
-ใช้ **[`build-onedir.bat`](build-onedir.bat)** แทน — build แบบ `--onedir` แล้ว zip (`dist\PoE-Price-Check.zip`)
-โดนแฟลกน้อยกว่า `--onefile` มาก (เพราะไม่แตกไฟล์ลง temp ตอนรัน) + สร้าง SHA256 ให้ผู้ใช้ตรวจสอบด้วย.
-แก้เพิ่ม: รายงาน false positive ที่ microsoft.com/wdsi/filesubmission, หรือเซ็นโค้ดฟรีผ่าน SignPath (OSS)
+ไฟล์ที่ build เองไม่มีลายเซ็นผู้เผยแพร่ ตรวจ SHA-256 กับแหล่งที่เชื่อถือได้เสมอ ถ้าได้รับคำเตือน อย่าเพิ่งสรุปว่าเป็นการตรวจผิด
 
 ---
 
@@ -138,7 +144,7 @@ py -m PyInstaller --onefile --windowed --name "PoE Price Check" ^
 > **กด F8 แล้วเกมถ่ายภาพหน้าจอ / หน้าตั้งค่าไม่ขึ้น?** F8 เป็นปุ่มถ่ายภาพของเกมด้วย — เปิดไฟล์
 > **`Settings - PoE Price Check.exe`** ในโฟลเดอร์เดียวกัน (หรือเปิดโปรแกรมซ้ำ) หน้าตั้งค่าจะขึ้นมาเอง แล้วเปลี่ยนปุ่มได้ที่ "ปุ่มเปิดหน้านี้"
 >
-> F9/F7/F6/F8 เปลี่ยนได้ในหน้า Settings. สแกน **ทั้งจอ** เสมอ ไม่ต้องเลือกพื้นที่
+> F9/F7/F6/F8 เปลี่ยนได้ในหน้า Settings. สแกนพื้นที่หน้าต่างเกมที่อยู่ด้านหน้าบนจอหลัก
 
 ## โหมดจำรูป F7 (หน้าต่างที่ไม่มีชื่อ — ตั้งแต่ v0.1.12)
 
@@ -154,7 +160,7 @@ py -m PyInstaller --onefile --windowed --name "PoE Price Check" ^
 
 ## โหมด Ctrl+C (แม่นกว่า F9 — ตั้งแต่ v0.1.11)
 
-เอาเมาส์ชี้ไอเทมในเกมแล้วกด **Ctrl+C** (ฟีเจอร์ของเกมเองที่ก๊อปข้อความไอเทม) → ราคาขึ้น
+เปิด F8 → ความเป็นส่วนตัว → อ่านคลิปบอร์ด แล้วเอาเมาส์ชี้ไอเทมในเกมและกด **Ctrl+C** (ฟีเจอร์ของเกมเองที่ก๊อปข้อความไอเทม) → ราคาขึ้น
 ข้างเมาส์ทันที หายเองใน 15 วินาที (หรือกด F9 ซ่อน). โปรแกรมแค่ **อ่าน** ข้อความที่เกมก๊อปให้
 ไม่ได้กดปุ่มแทน — ได้ชื่อ + ฐานเป๊ะ ไม่ต้องพึ่ง OCR:
 
@@ -209,6 +215,8 @@ Relics · Unique Tablets
 
 ```
 poe_price/
+  market.py      หน้าค้นราคาและคำนวณจำนวนข้ามแพลตฟอร์ม
+  network.py     จำกัดขนาดข้อมูลและปิดการตาม redirect
   models.py      โครงข้อมูล PriceEntry / PriceSnapshot
   normalizer.py  ปรับชื่อให้เป็นมาตรฐาน (API กับ OCR match กันได้)
   client.py      ยิง poe.ninja PoE2 exchange API + parse JSON
@@ -221,7 +229,7 @@ poe_price/
   icon_match.py  จำรูป: หาตารางช่อง + เทียบไอคอน (Python ล้วน)
   icons.py       จำรูป: โหลด/เก็บรูปไอคอน + ถอดรหัสรูปด้วย winrt
   icon_scan.py   จำรูป: รวม ย่อภาพ + หาตาราง + ราคา (ปุ่ม F7)
-  config.py      เก็บค่าตั้งค่า (JSON ที่ %LOCALAPPDATA%\PoePriceHelper)
+  config.py      เก็บค่าตั้งค่า (JSON ที่ %LOCALAPPDATA%\PoePriceCheckSyLiz)
   overlay.py     หน้าต่างโปร่งแสง คลิกทะลุ วาดราคา (tkinter + ctypes)
   clipboard.py   โหมด Ctrl+C: เลขลำดับ clipboard + ตำแหน่งเมาส์ (อ่านอย่างเดียว)
   item_text.py   แยกข้อความไอเทมที่เกมก๊อปให้ (ชื่อ / ฐาน / rarity / จำนวนกอง)
@@ -275,7 +283,7 @@ prefix (≥10 ตัว) → fuzzy Levenshtein (>0.84) + แก้ OCR อ่า
   ข้อความสถานะมุมซ้ายบนจึงหายเองใน 10 วินาที
 - **ลำดับความสำคัญต่ำกว่าปกติ** — แย่ง CPU กันเมื่อไหร่ เกมได้ก่อน
 - **สแกนเฉพาะตอนกดปุ่ม** ไม่มีการจับภาพ/OCR วนเบื้องหลัง
-- คลังไอคอนของ F7 (~40 MB) ถูกทิ้งเมื่อไม่ได้กด F7 นาน 3 นาที
+- คลังไอคอนของ F7 (ขนาดขึ้นอยู่กับจำนวนรูป) ถูกทิ้งเมื่อไม่ได้กด F7 นาน 3 นาที
 
 ---
 

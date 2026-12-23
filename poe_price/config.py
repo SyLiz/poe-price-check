@@ -1,6 +1,6 @@
 """ตั้งค่าโปรแกรม (league, พื้นที่จับภาพ ฯลฯ) — เก็บเป็น JSON ด้วย stdlib ล้วน.
 
-เก็บไว้ที่ %LOCALAPPDATA%\\PoePriceHelper\\config.json (ถ้าไม่มีก็ใช้โฮมไดเรกทอรี)
+เก็บไว้ที่ %LOCALAPPDATA%\\PoePriceCheckSyLiz\\config.json (ถ้าไม่มีก็ใช้โฮมไดเรกทอรี)
 เพื่อให้ค่า calibration อยู่รอดข้ามการอัปเดตเวอร์ชัน.
 """
 
@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 
 from .leagues import DEFAULT_LEAGUE
 
-APP_NAME = "PoePriceHelper"
+APP_NAME = "PoePriceCheckSyLiz"
 AUTO_HIDE_CHOICES = (0, 10, 20, 30, 60)  # วินาที; 0 = ไม่หายเอง
 REFRESH_CHOICES = (5, 6, 7, 8, 9, 10)    # นาที; ถี่กว่านี้เกรงใจ poe.ninja
 
@@ -46,7 +46,7 @@ class AppConfig:
     auto_hide: int = 30                 # ราคาจาก F9/F7 หายเองกี่วินาที (0 = ค้างจนกดปุ่มซ้ำ)
     refresh_minutes: int = 10           # ดึงราคาใหม่ทุกกี่นาที (5-10)
     # โหมด Ctrl+C: ผู้เล่นกด Ctrl+C บนไอเทมเอง -> ขึ้นราคาข้างเมาส์ (อ่าน clipboard อย่างเดียว)
-    clipboard_mode: bool = True
+    clipboard_mode: bool = False
     # ถามราคาเทรดจริงจาก pathofexile.com (ยูนีค, โหมด Ctrl+C) — ต่อเน็ตเพิ่มอีกที่ จึงปิดไว้ก่อน
     trade_enabled: bool = False
 
@@ -100,7 +100,7 @@ class AppConfig:
             scan_interval=number("scan_interval", float),
             currency=currency if currency in ("divine", "exalted", "chaos") else default.currency,
             show_unmatched=flag("show_unmatched"),
-            window_alpha=number("window_alpha"),
+            window_alpha=min(255, max(60, number("window_alpha"))),
             toggle_key=text("toggle_key"),
             currency_key=text("currency_key"),
             icon_key=text("icon_key"),

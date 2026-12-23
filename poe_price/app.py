@@ -3,7 +3,7 @@
 ผูกทุกชิ้นเข้าด้วยกัน:
   - PriceRepository  : ดึง/รีเฟรชราคาเบื้องหลัง
   - HotkeyListener   : F9 แสดง/ซ่อนราคา, F7 จำรูปในตาราง, F6 สลับหน่วยเงิน, F8 ตั้งค่า, Ctrl+Alt+Q ออก
-  - one-shot scan    : กด F5 = จับภาพ -> OCR -> จับคู่ราคา "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
+  - one-shot scan    : กด F9 = จับภาพ -> OCR -> จับคู่ราคา "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
   - จำรูป (icon_scan)  : กด F7 = จับภาพ -> จำไอคอนในช่อง Ritual/กระเป๋า/stash -> ราคาในแต่ละช่อง
   - Overlay (Tk)     : วาดราคาข้างขวาของแต่ละชิ้น
 
@@ -20,6 +20,7 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from dataclasses import replace
 
 from .config import AppConfig
 from .hotkeys import MOD_ALT, MOD_CONTROL, HotkeyListener, key_name_to_vk
@@ -245,9 +246,9 @@ class App:
                 self._render_popup()
         elif action == "league_switched":
             old, new = payload
-            if self._showing:
-                self._hide_all()
-            if self.config.league == old and self.repo.league == new:  # ผู้ใช้ไม่ได้เปลี่ยนลีกเองระหว่างนั้น
+            if self.config.league == old and self.repo.league == new:
+                if self._showing:
+                    self._hide_all()  # ผู้ใช้ไม่ได้เปลี่ยนลีกเองระหว่างนั้น
                 self.config.league = new
                 self._save_config()
 
@@ -262,7 +263,7 @@ class App:
     # ---- actions -----------------------------------------------------------
 
     def _toggle(self) -> None:
-        # toggle one-shot: โชว์อยู่ -> ซ่อน. ไม่งั้น -> สแกนทั้งจอ "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
+        # toggle one-shot: โชว์อยู่ -> ซ่อน. ไม่งั้น -> สแกนหน้าต่างเกม "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
         if self._showing:
             self._hide_all()
             self._status(f"ซ่อนแล้ว ({self.config.currency}) — {self.config.toggle_key} แสดงราคา")
@@ -355,7 +356,7 @@ class App:
 
     def _apply_settings(self, new: dict) -> None:
         c = self.config
-        league_changed = new["league"] != c.league
+        league_changed = new["league"] != c.league or new["league"] != self.repo.league
         keys_changed = (
             new["toggle_key"] != c.toggle_key or new["currency_key"] != c.currency_key
             or new["icon_key"] != c.icon_key or new["settings_key"] != c.settings_key
@@ -372,6 +373,8 @@ class App:
         c.clipboard_mode = new["clipboard_mode"]
         c.trade_enabled = new["trade_enabled"]
         self._save_config()
+        if not c.clipboard_mode and self._popup is not None:
+            self._hide_all()
 
         self.repo.set_refresh_interval(c.refresh_minutes * 60)
         self.overlay.set_alpha(c.window_alpha)
@@ -441,7 +444,7 @@ class App:
             else:
                 self._clip_seq = None
         except Exception as exc:  # พังแล้วต้องไม่หยุดวน
-            print(f"[clipboard] {exc!r}")
+            print(f"[clipboard] {type(exc).__name__}")
         if self._running:
             self.overlay.root.after(150, self._poll_clipboard)
 
@@ -449,13 +452,18 @@ class App:
         import tkinter as tk
 
         from .clip_price import ClipQuote, quote_item
-        from .clipboard import cursor_pos
+        from .clipboard import clipboard_sequence, cursor_pos, owned_by_foreground
+        from .capture import game_in_foreground
         from .item_text import parse_item_text
 
+        if not owned_by_foreground() or not game_in_foreground() or clipboard_sequence() != self._clip_seq:
+            return
         try:
             text = self.overlay.root.clipboard_get()
         except tk.TclError:
             return  # clipboard ไม่ใช่ข้อความ (รูป/ไฟล์)
+        if len(text) > 65536 or clipboard_sequence() != self._clip_seq or not game_in_foreground():
+            return
         item = parse_item_text(text)
         if item is None:
             return  # ไม่ใช่ไอเทมจากเกม -> ทิ้งทันที ไม่เก็บ ไม่ log
@@ -523,7 +531,7 @@ class App:
     # ---- worker (รันบน background thread) ----------------------------------
 
     def _scan_once(self, epoch: int) -> None:
-        """สแกนทั้งจอ "ครั้งเดียว" แล้วส่งผลกลับ Tk thread. ไม่วนลูป ไม่ล้างจอซ้ำ = ไม่กะพริบ."""
+        """สแกนหน้าต่างเกม "ครั้งเดียว" แล้วส่งผลกลับ Tk thread. ไม่วนลูป ไม่ล้างจอซ้ำ = ไม่กะพริบ."""
         if self._engine is None:
             try:
                 from .ocr import create_default_engine
@@ -534,26 +542,34 @@ class App:
                 self.queue.put(("status", f"OCR ใช้ไม่ได้: {exc}"))
                 return
         try:
-            from .capture import capture_screen
+            from .capture import capture_game
             from .scan import scan_lines
 
-            rows = scan_lines(self.repo, self._engine.recognize(capture_screen()))
-            self._dump_debug(rows)
+            image, x, y = capture_game()
+            result = self._engine.recognize(image)
+            if x or y:
+                result = replace(result, lines=tuple(
+                    replace(line, words=tuple(replace(word, x=word.x + x, y=word.y + y)
+                                              for word in line.words))
+                    for line in result.lines))
+            rows = scan_lines(self.repo, result)
             self.queue.put(("show", (epoch, rows)))
         except Exception as exc:
             self._busy = False
             self.queue.put(("status", f"สแกนพลาด: {exc}"))
 
     def _icon_scan_once(self, epoch: int) -> None:
-        """จำรูปทั้งจอครั้งเดียว. ครั้งแรกสุดต้องโหลดรูปไอคอนก่อน (~12 MB, เก็บไว้ในเครื่อง)."""
+        """จำรูปหน้าต่างเกมครั้งเดียว. ครั้งแรกสุดต้องโหลดรูปไอคอนก่อน (~12 MB, เก็บไว้ในเครื่อง)."""
         try:
             import os
 
-            from .capture import capture_screen, foreground_window_rect
+            from .capture import capture_game, game_in_foreground
             from .config import data_dir
             from .icon_scan import icon_index, scan_icons
             from .icons import IconStore
 
+            if not game_in_foreground():
+                raise RuntimeError("เปิดหน้าต่าง Path of Exile ไว้ด้านหน้าก่อนสแกน")
             index = icon_index(self.repo.snapshot)
             if not index:
                 raise RuntimeError("ยังไม่มีราคา — รอดึงราคาให้เสร็จก่อน")
@@ -564,50 +580,14 @@ class App:
                 ("status", f"กำลังโหลดรูปไอคอน {done}/{total} (โหลดครั้งแรกครั้งเดียว)…")))
             if len(library) == 0:
                 raise RuntimeError("โหลดรูปไอคอนไม่ได้ — เช็คเน็ต แล้วกดใหม่")
-            grids, rows = scan_icons(capture_screen(), library, index, foreground_window_rect())
-            self._dump_icons(grids, rows)
+            image, x, y = capture_game()
+            grids, rows = scan_icons(image, library, index)
+            rows = [replace(row, x=row.x + x, y=row.y + y) for row in rows]
             self.queue.put(("show_icons", (epoch, (grids, rows))))
         except Exception as exc:
             print(f"[icons] {exc!r}")
             self._busy = False
             self.queue.put(("status", f"จำรูปไม่ได้: {exc}"))
-
-    def _dump_icons(self, grids: int, rows) -> None:
-        """เขียนผลจำรูปล่าสุดลง last_icons.txt (เขียนทับ) — ไว้ดูว่าช่องไหนจำเป็นอะไร."""
-        try:
-            import os
-
-            from .config import data_dir
-
-            lines = [f"({r.x:.0f},{r.y:.0f})  {r.score:.3f}  {' / '.join(r.names)}" for r in rows]
-            with open(os.path.join(data_dir(), "last_icons.txt"), "w", encoding="utf-8") as f:
-                f.write(f"เจอ {grids} ตาราง จำได้ {len(rows)} ชิ้น:\n\n" + "\n".join(lines) + "\n")
-        except OSError:
-            pass
-
-    def _dump_debug(self, rows) -> None:
-        """เขียนผลสแกนล่าสุดลง last_scan.txt (เขียนทับทุกครั้ง) — ไว้ดูว่า OCR อ่านอะไร
-        และ match อะไร เวลาราคาบางตัวไม่ขึ้น. อยู่ที่ %LOCALAPPDATA%\\PoePriceHelper\\last_scan.txt"""
-        try:
-            import os
-
-            from .config import data_dir
-
-            lines = []
-            for r in rows:
-                if r.matched:
-                    e = r.result.entry
-                    val = "no-market" if not e.has_market_data else f"{e.exalted_value:g}ex"
-                    tag = f"-> {r.result.key} [{r.result.method}] {val}"
-                elif r.result.is_gem:
-                    tag = "-> gem unknown (?)"
-                else:
-                    tag = "-> MISS"
-                lines.append(f"{r.line.text!r}  {tag}")
-            with open(os.path.join(data_dir(), "last_scan.txt"), "w", encoding="utf-8") as f:
-                f.write(f"OCR อ่านได้ {len(rows)} บรรทัด:\n\n" + "\n".join(lines) + "\n")
-        except Exception:
-            pass
 
     # ---- rendering (Tk thread) ---------------------------------------------
 
@@ -823,7 +803,7 @@ def _warn_already_running() -> None:
 def _warn_startup_failed(log_path: str | None) -> None:
     import ctypes
 
-    where = (f"รายละเอียดอยู่ในไฟล์:\n{log_path}\n\nส่งไฟล์นี้ให้ผู้พัฒนาได้เลย"
+    where = (f"รายละเอียดอยู่ในไฟล์:\n{log_path}\n\nตรวจข้อมูลส่วนตัวก่อนส่ง log ให้ผู้พัฒนา"
              if log_path else "รายละเอียดอยู่ในหน้าต่าง console")
     ctypes.windll.user32.MessageBoxW(
         None,
@@ -839,7 +819,7 @@ def main() -> int:
     import sys
 
     # โหมด --windowed (ไม่มี console) ทำให้ sys.stdout/stderr เป็น None -> print() จะพัง
-    # จึง redirect ไปไฟล์ log แทน (อยู่ที่ %LOCALAPPDATA%\PoePriceHelper\log.txt) เผื่อ debug.
+    # จึง redirect ไปไฟล์ log แทน (อยู่ที่ %LOCALAPPDATA%\PoePriceCheckSyLiz\log.txt) เผื่อ debug.
     # buffering=1 (เขียนทีละบรรทัด): ไม่งั้นถ้าโปรแกรมพัง/ถูกฆ่า log จะว่างเปล่า ไม่เหลือเบาะแส
     log_path = None
     if sys.stdout is None or sys.stderr is None:
@@ -865,16 +845,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="poe_price.app", description="PoE2 price overlay")
     parser.add_argument("--league", help="ระบุชื่อลีก (ทับค่าใน config)")
     parser.add_argument("--selftest", action="store_true",
-                        help="ทดสอบ capture+OCR ครั้งเดียวแล้วออก (เช็คว่า winrt ใช้ได้ โดยเฉพาะในไฟล์ .exe)")
+                        help="ทดสอบ OCR ด้วยภาพว่างแล้วออก (เช็คว่า winrt ใช้ได้ โดยเฉพาะในไฟล์ .exe)")
     parser.add_argument("--settings", action="store_true", help="เปิดพร้อมหน้าตั้งค่า")
     args = parser.parse_args()
 
     if args.selftest:
-        from .capture import capture_screen, set_dpi_aware
+        from .capture import Capture, set_dpi_aware
         from .ocr import create_default_engine
         set_dpi_aware()
         try:
-            res = create_default_engine().recognize(capture_screen())
+            res = create_default_engine().recognize(Capture(bytes(400 * 100 * 4), 400, 100))
             print(f"SELFTEST OK: OCR อ่านได้ {len(res.lines)} บรรทัด")
             return 0
         except Exception as exc:
@@ -897,7 +877,7 @@ def main() -> int:
         if args.league:
             config.league = args.league
 
-        print(f"league={config.league}  (สแกนทั้งจอ)")
+        print(f"league={config.league}  (สแกนหน้าต่างเกม)")
         print(f"เปิด overlay — {config.toggle_key} แสดง/ซ่อน · {config.currency_key} หน่วยเงิน · "
               f"{config.settings_key} ตั้งค่า · Ctrl+Alt+Q ออก")
         app = App(config)

@@ -47,7 +47,7 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     win = tk.Toplevel(parent)
     win.title("วิธีใช้งาน — PoE Price Check")
     win.attributes("-topmost", True)
-    win.resizable(False, False)
+    win.resizable(True, True)
     f = _fonts()
 
     txt = tk.Text(win, width=50, height=28, wrap="word", font=f["base"],
@@ -90,7 +90,7 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     add("•  ช่องที่ไม่มีราคา = จำไม่ได้ / rare / magic")
     add("•  ครั้งแรกต้องโหลดรูปไอคอนก่อน (~12 MB ครั้งเดียว)")
 
-    add("โหมด Ctrl+C (แม่นที่สุด)", "h")
+    add("โหมด Ctrl+C (เปิดในแท็บความเป็นส่วนตัว)", "h")
     add("•  เอาเมาส์ชี้ไอเทมในเกม แล้วกด Ctrl+C — ราคาขึ้นข้างเมาส์ (หายเองใน 15 วินาที)")
     add("•  รู้ชื่อ + ฐานเป๊ะ ยูนีคได้ราคาของฐานนั้นจริง (เช่น Runemastered)")
     add("•  เปิด “ถามราคาเทรดจริง” = ยูนีคจะได้ราคาจากเว็บเทรด GGG ด้วย")
@@ -103,6 +103,9 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     add("•  ของบางชนิด (เจมตัด / Precursor Tablet) ยังไม่รองรับ")
 
     txt.configure(state="disabled")
+    scroll = ttk.Scrollbar(win, command=txt.yview)
+    txt.configure(yscrollcommand=scroll.set)
+    scroll.pack(side="right", fill="y")
     txt.pack(fill="both", expand=True)
 
     style = ttk.Style(win)
@@ -111,6 +114,7 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
                command=win.destroy).pack(pady=(0, 16))
 
     win.transient(parent)
+    win.bind("<Escape>", lambda _e: win.destroy())
     win.grab_set()
     win.focus_force()
     win.update_idletasks()
@@ -120,145 +124,116 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
 def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, on_quit=None,
                   leagues: list[str] | None = None) -> tk.Toplevel:
     win = tk.Toplevel(parent)
-    win.title("PoE Price Check — ตั้งค่า (Settings)")
+    win.title("PoE Price Check  /  ตั้งค่า Overlay")
     win.attributes("-topmost", True)
     win.resizable(False, False)
     f = _fonts()
-
     style = ttk.Style(win)
-    style.configure(".", font=f["base"])
-    style.configure("TButton", font=f["btn"], padding=(26, 12))
-    style.configure("Lbl.TLabel", font=f["label"], foreground=_FG)      # ป้ายตัวหนา เข้ม
-    style.configure("Dim.TLabel", font=f["base"], foreground="#777777")
+    style.theme_use("clam")
+    style.configure(".", font=f["base"], background="#f3f5f7", foreground=_FG)
+    style.configure("TNotebook.Tab", padding=(16, 8), font=f["label"])
+    style.map("TNotebook.Tab", background=[("selected", "#233446")], foreground=[("selected", "white")])
+    style.configure("TButton", padding=(12, 6))
+    style.configure("Save.TButton", background="#155b50", foreground="white", font=f["label"])
+    style.map("Save.TButton", background=[("active", "#217566")])
     win.option_add("*TCombobox*Listbox.font", f["base"])
-    win.option_add("*TCombobox*Listbox.selectBackground", "#3478f6")
 
-    frm = ttk.Frame(win, padding=20)
-    frm.grid()
-    pad = {"padx": 10, "pady": 8}
+    body = ttk.Frame(win, padding=18)
+    body.pack(fill="both")
+    head = ttk.Frame(body)
+    head.pack(fill="x", pady=(0, 12))
+    ttk.Label(head, text="ตั้งค่า Overlay", font=f["head"]).pack(side="left")
+    ttk.Button(head, text="วิธีใช้งาน", command=lambda: open_help(win)).pack(side="right")
+    tabs = ttk.Notebook(body)
+    tabs.pack(fill="both")
+    general, keys, privacy = [ttk.Frame(tabs, padding=(16, 12)) for _ in range(3)]
+    for page, title in ((general, "ราคาและหน้าจอ"), (keys, "ปุ่มลัด"), (privacy, "ความเป็นส่วนตัว")):
+        tabs.add(page, text=title)
+        page.columnconfigure(1, weight=1)
 
-    def row_label(r: int, text: str) -> None:
-        ttk.Label(frm, text=text, style="Lbl.TLabel").grid(row=r, column=0, sticky="w", **pad)
+    def combo(page, row, label, value, choices, editable=False):
+        var = tk.StringVar(win, value)
+        ttk.Label(page, text=label).grid(row=row, column=0, sticky="w", padx=(0, 28))
+        ttk.Combobox(page, textvariable=var, font=f["base"], values=choices, width=27,
+                     state="normal" if editable else "readonly").grid(
+            row=row, column=1, sticky="ew", pady=6)
+        return var
 
-    # ปุ่มวิธีใช้งาน (เด่นบนสุด — คนไม่อ่านหน้าเว็บจะได้เห็นในแอป)
-    ttk.Button(frm, text="📖  วิธีใช้งานโปรแกรม (How to use)",
-               command=lambda: open_help(win)).grid(row=0, column=0, columnspan=2,
-                                                     sticky="ew", padx=10, pady=(0, 6))
-    ttk.Separator(frm, orient="horizontal").grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 10))
+    names = list(dict.fromkeys([config.league, *(leagues or _LEAGUE_SUGGESTIONS)]))
+    league = combo(general, 0, "ลีก", config.league, names, True)
+    currency = combo(general, 1, "หน่วยเงิน", config.currency, _CURRENCIES)
+    refresh = combo(general, 2, "อัปเดตทุก (นาที)", config.refresh_minutes, REFRESH_CHOICES)
+    times = {_hide_label(n): n for n in sorted({*AUTO_HIDE_CHOICES, config.auto_hide})}
+    hide = combo(general, 3, "ซ่อนราคาเมื่อครบ", _hide_label(config.auto_hide), list(times))
+    alpha = tk.DoubleVar(win, config.window_alpha)
+    ttk.Label(general, text="ความทึบของป้าย").grid(row=4, column=0, sticky="w", pady=8)
+    ttk.Scale(general, from_=60, to=255, variable=alpha).grid(row=4, column=1, sticky="ew")
+    msg = ttk.Label(body, foreground="#a52719")
 
-    # ลีก — รายการจาก poe.ninja (ถ้าดึงได้) ไม่งั้นใช้ fallback; ยังพิมพ์ชื่อเองได้เสมอ
-    row_label(2, "ลีก (League)")
-    league_values = list(leagues) if leagues else list(_LEAGUE_SUGGESTIONS)
-    if config.league not in league_values:
-        league_values.insert(0, config.league)
-    league_var = tk.StringVar(value=config.league)
-    ttk.Combobox(frm, textvariable=league_var, width=24, font=f["base"],
-                 values=league_values).grid(row=2, column=1, **pad)
-    if on_refresh is not None:
-        ttk.Button(frm, text="ดึงราคาใหม่ตอนนี้ (Refresh prices)",
-                   command=lambda: (on_refresh(),
-                                    msg.config(text="กำลังดึงราคาใหม่… (refreshing)", foreground="#2d7d2d"))
-                   ).grid(row=3, column=0, columnspan=2, sticky="w", padx=10, pady=(0, 4))
+    if on_refresh:
+        def refresh_now():
+            if league.get().strip() != config.league:
+                msg.configure(text="กดบันทึกเพื่อเปลี่ยนลีกและอัปเดตราคา")
+                return
+            on_refresh()
+            msg.configure(text="ดูสถานะการอัปเดตที่มุมซ้ายบนของจอ", foreground="#155b50")
+        ttk.Button(general, text="ดึงราคาใหม่ตอนนี้", command=refresh_now).grid(
+            row=5, column=1, sticky="ew", pady=(8, 0))
 
-    # หน่วยเงิน
-    row_label(4, "หน่วยเงิน (Currency)")
-    currency_var = tk.StringVar(value=config.currency)
-    ttk.Combobox(frm, textvariable=currency_var, width=24, state="readonly", font=f["base"],
-                 values=_CURRENCIES).grid(row=4, column=1, **pad)
+    shortcuts = {}
+    for i, (field, label) in enumerate((("toggle_key", "อ่านชื่อและแสดงราคา"),
+                                        ("icon_key", "จำรูปในกระเป๋า"),
+                                        ("currency_key", "สลับหน่วยเงิน"),
+                                        ("settings_key", "เปิดหน้าตั้งค่า"))):
+        shortcuts[field] = combo(keys, i, label, getattr(config, field), KEY_ORDER)
+    ttk.Label(keys, text="เลือกปุ่มที่ไม่ซ้ำกับเกม   ·   Ctrl+Alt+Q ปิดโปรแกรม",
+              foreground="#495c70").grid(row=4, columnspan=2, sticky="w", pady=12)
 
-    # ปุ่มลัด
-    toggle_var = tk.StringVar(value=config.toggle_key)
-    currkey_var = tk.StringVar(value=config.currency_key)
-    setkey_var = tk.StringVar(value=config.settings_key)
-    iconkey_var = tk.StringVar(value=config.icon_key)
-    for r, (label, var) in enumerate([
-        ("ปุ่มแสดง/ซ่อน (Show/Hide)", toggle_var),
-        ("ปุ่มสลับหน่วยเงิน (Switch Currency)", currkey_var),
-        ("ปุ่มจำรูปในช่อง (Icon scan)", iconkey_var),
-        ("ปุ่มเปิดหน้านี้ (Settings)", setkey_var),
-    ], start=5):
-        row_label(r, label)
-        ttk.Combobox(frm, textvariable=var, width=24, state="readonly", font=f["base"],
-                     values=KEY_ORDER).grid(row=r, column=1, **pad)
+    clip = tk.BooleanVar(win, config.clipboard_mode)
+    trade = tk.BooleanVar(win, config.trade_enabled and config.clipboard_mode)
 
-    # ความทึบ
-    row_label(9, "ความทึบ (Opacity)")
-    alpha_var = tk.IntVar(value=config.window_alpha)
-    ttk.Scale(frm, from_=60, to=255, variable=alpha_var, orient="horizontal",
-              length=210).grid(row=9, column=1, **pad)
+    def update_trade():
+        if not clip.get():
+            trade.set(False)
+        trade_box.configure(state="normal" if clip.get() else "disabled")
 
-    # หายเอง (F9/F7) — ป้าย Ctrl+C หายเองใน 15 วินาทีอยู่แล้ว
-    row_label(10, "ราคาหายเอง (Auto-hide)")
-    hide_choices = {_hide_label(n): n for n in sorted({*AUTO_HIDE_CHOICES, config.auto_hide})}
-    hide_var = tk.StringVar(value=_hide_label(config.auto_hide))
-    ttk.Combobox(frm, textvariable=hide_var, width=24, state="readonly", font=f["base"],
-                 values=list(hide_choices)).grid(row=10, column=1, **pad)
+    ttk.Checkbutton(privacy, text="อ่านคลิปบอร์ดเมื่อกด Ctrl+C ในเกม", variable=clip,
+                    command=update_trade).grid(row=0, sticky="w", pady=(8, 0))
+    trade_box = ttk.Checkbutton(privacy, text="ถามราคาเทรดจริงจาก pathofexile.com", variable=trade)
+    trade_box.grid(row=1, sticky="w", pady=(14, 0))
+    update_trade()
+    ttk.Label(privacy, text="เมื่อเปิดเทรด จะส่งลีก ชื่อ ฐาน และสถานะ Corrupted\n"
+              "ของไอเทม Unique ไปยังเว็บเทรดของ GGG", foreground="#495c70").grid(
+        row=2, sticky="w", padx=18, pady=4)
+    ttk.Separator(privacy).grid(row=3, sticky="ew", pady=12)
+    ttk.Label(privacy, text="การอ่านภาพใช้เฉพาะพื้นที่เกมบนจอหลัก\n"
+              "ประมวลผลในเครื่องและไม่บันทึกข้อความ OCR").grid(row=4, sticky="w")
 
-    # รอบรีเฟรชราคา
-    row_label(11, "ดึงราคาใหม่ทุก (Refresh)")
-    refresh_choices = {f"{n} นาที": n for n in REFRESH_CHOICES}
-    refresh_var = tk.StringVar(value=f"{config.refresh_minutes} นาที")
-    ttk.Combobox(frm, textvariable=refresh_var, width=24, state="readonly", font=f["base"],
-                 values=list(refresh_choices)).grid(row=11, column=1, **pad)
-
-    # โหมด Ctrl+C + ราคาเทรด GGG (ต่อเน็ตเพิ่มอีกที่ จึงปิดไว้เป็นค่าเริ่มต้น)
-    clip_var = tk.BooleanVar(value=config.clipboard_mode)
-    trade_var = tk.BooleanVar(value=config.trade_enabled)
-    ttk.Checkbutton(frm, text="โหมด Ctrl+C — กด Ctrl+C บนไอเทมในเกม = ขึ้นราคาข้างเมาส์",
-                    variable=clip_var).grid(row=12, column=0, columnspan=2, sticky="w", padx=10, pady=(6, 2))
-    ttk.Checkbutton(frm, text="ถามราคาเทรดจริงจาก pathofexile.com ด้วย (ยูนีค, ต่อเน็ตเพิ่ม)",
-                    variable=trade_var).grid(row=13, column=0, columnspan=2, sticky="w", padx=10, pady=(2, 6))
-
-    msg = ttk.Label(frm, text="", style="Lbl.TLabel", foreground="#c0392b")
-    msg.grid(row=14, column=0, columnspan=2, sticky="w", padx=10)
-
-    def save() -> None:
-        keys = (toggle_var.get(), currkey_var.get(), iconkey_var.get(), setkey_var.get())
-        if len(set(keys)) < len(keys):
-            msg.config(text="ปุ่มลัดซ้ำกัน — เลือกไม่ให้ซ้ำ  (duplicate keys)", foreground="#c0392b")
+    def save():
+        chosen = {key: var.get() for key, var in shortcuts.items()}
+        if len(set(chosen.values())) != len(chosen):
+            tabs.select(keys)
+            msg.configure(text="ปุ่มลัดซ้ำกัน กรุณาเลือกปุ่มอื่น", foreground="#a52719")
             return
-        result = {
-            "league": league_var.get().strip() or config.league,
-            "currency": currency_var.get(),
-            "toggle_key": toggle_var.get(),
-            "currency_key": currkey_var.get(),
-            "icon_key": iconkey_var.get(),
-            "settings_key": setkey_var.get(),
-            "window_alpha": int(alpha_var.get()),
-            "auto_hide": hide_choices[hide_var.get()],
-            "refresh_minutes": refresh_choices[refresh_var.get()],
-            "clipboard_mode": bool(clip_var.get()),
-            "trade_enabled": bool(trade_var.get()),
-        }
+        result = dict(chosen, league=league.get().strip() or config.league,
+                      currency=currency.get(), window_alpha=round(alpha.get()),
+                      auto_hide=times[hide.get()], refresh_minutes=int(refresh.get()),
+                      clipboard_mode=clip.get(), trade_enabled=clip.get() and trade.get())
         win.destroy()
         on_save(result)
 
-    btns = ttk.Frame(frm)
-    btns.grid(row=15, column=0, columnspan=2, pady=(18, 0))
-    ttk.Button(btns, text="บันทึก (Save)", command=save).grid(row=1, column=0, padx=10)
-    ttk.Button(btns, text="ยกเลิก (Cancel)", command=win.destroy).grid(row=1, column=1, padx=10)
-
-    if on_quit is not None:
-        ttk.Separator(frm, orient="horizontal").grid(row=16, column=0, columnspan=2, sticky="ew", pady=(16, 6))
-
-        def quit_app() -> None:
-            win.destroy()
-            on_quit()
-
-        ttk.Button(frm, text="⨯  ปิดโปรแกรม (Quit)", command=quit_app).grid(row=17, column=0, columnspan=2, pady=(2, 0))
-        ttk.Label(frm, text="(หรือกด Ctrl+Alt+Q ได้ทุกเมื่อ)", style="Dim.TLabel").grid(
-            row=18, column=0, columnspan=2)
-
-    ttk.Separator(frm, orient="horizontal").grid(row=19, column=0, columnspan=2, sticky="ew", pady=(14, 8))
-    support = ttk.Label(frm, text="❤  สนับสนุนผู้พัฒนา — สมัครสมาชิกช่อง Nokranger (YouTube)",
-                        foreground="#cc0000", cursor="hand2", style="Lbl.TLabel")
-    support.grid(row=20, column=0, columnspan=2)
+    msg.pack(anchor="w", pady=4)
+    actions = ttk.Frame(body)
+    actions.pack(fill="x")
+    if on_quit:
+        ttk.Button(actions, text="ปิดโปรแกรม", command=on_quit).pack(side="left")
+    ttk.Button(actions, text="บันทึก", style="Save.TButton", command=save).pack(side="right")
+    ttk.Button(actions, text="ยกเลิก", command=win.destroy).pack(side="right", padx=8)
+    support = ttk.Label(body, text="สนับสนุนผู้พัฒนาต้นฉบับบน YouTube",
+                        foreground="#495c70", cursor="hand2", font=(_FONT, 10))
+    support.pack(pady=(12, 0))
     support.bind("<Button-1>", lambda _e: webbrowser.open(SUPPORT_URL))
-
-    ttk.Label(frm, text="ข้อมูลราคาจาก poe.ninja", style="Dim.TLabel").grid(
-        row=21, column=0, columnspan=2, pady=(6, 0))
-
-    # ห้าม transient(parent): parent คือ overlay ซึ่งซ่อนตัวเองเมื่อไม่มีอะไรโชว์ — หน้านี้จะหายตามไปด้วย
+    win.bind("<Escape>", lambda _e: win.destroy())
     win.grab_set()
     win.focus_force()
     win.update_idletasks()

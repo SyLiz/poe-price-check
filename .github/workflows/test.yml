@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup Python 3.13
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
@@ -29,3 +31,28 @@ jobs:
 
       - name: Run tests
         run: python -m unittest discover -s tests -v
+
+
+  portable:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.13"
+      - name: Test market and price core
+        shell: bash
+        run: |
+          python -c "import tkinter, poe_price.market"
+          python -m unittest discover -s tests -p 'test_client.py'
+          python -m unittest discover -s tests -p 'test_refresh.py'
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a python -m unittest discover -s tests -p 'test_market.py'
+          else
+            python -m unittest discover -s tests -p 'test_market.py'
+          fi

@@ -20,19 +20,18 @@
 
 **ตอนโหลด**
 - โหลด **`{ZIP}`** ด้านล่าง → แตก zip → เปิด **`PoE Price Check.exe`** ในโฟลเดอร์ที่แตกออกมา (ต้องแตก zip ก่อน เปิดจากใน zip ไม่ได้)
-- ในโฟลเดอร์มี .exe สองไฟล์ เป็น**โปรแกรมเดียวกัน**: `PoE Price Check.exe` = เปิดใช้งาน · `Settings - PoE Price Check.exe` = เปิดพร้อมหน้าตั้งค่า (คลิกไฟล์ไหนก่อนก็ได้ ไม่เปิดซ้อน)
-- เบราว์เซอร์หรือ Windows SmartScreen อาจเตือน "Unknown publisher" → กด **More info → Run anyway**
-- แอนตี้ไวรัสบางตัวอาจแฟลก — เป็น **false positive** ของโปรแกรม Python ที่แพ็กด้วย PyInstaller และยังไม่ได้เซ็นโค้ด (ตรวจสอบไฟล์เองได้ ดูหัวข้อ 🔍 ด้านล่าง)
+- เปิด `Market - PoE Price Check.exe` เพื่อค้นราคา หรือ `PoE Price Check.exe` เพื่อใช้ overlay ส่วน `Settings - PoE Price Check.exe` เปิดหน้าตั้งค่า overlay
+- ถ้าได้รับคำเตือนจาก SmartScreen หรือแอนตี้ไวรัส ให้หยุดตรวจสอบที่มาและผลสแกนก่อนเปิด
 
 **ตอนติดตั้ง**
 - **ไม่มีตัวติดตั้ง** — แตก zip แล้วใช้ได้เลย ไม่ยุ่งกับ registry ไม่ต้องสิทธิ์ admin
-- เปิดครั้งแรก โปรแกรมจะสร้างโฟลเดอร์ `%LOCALAPPDATA%\PoePriceHelper` ไว้เก็บไฟล์ตั้งค่า, log และรูปไอคอน (ถ้าใช้ F7) — แค่นั้น ไม่เขียนไฟล์ที่อื่น
-- **อยากลบโปรแกรม:** ลบโฟลเดอร์ที่แตก zip + ลบ `%LOCALAPPDATA%\PoePriceHelper` = สะอาดหมดจด
+- เปิดครั้งแรก โปรแกรมจะสร้างโฟลเดอร์ `%LOCALAPPDATA%\PoePriceCheckSyLiz` ไว้เก็บไฟล์ตั้งค่า, log และรูปไอคอน (ถ้าใช้ F7) — แค่นั้น ไม่เขียนไฟล์ที่อื่น
+- **อยากลบโปรแกรม:** ลบโฟลเดอร์ที่แตก zip + ลบ `%LOCALAPPDATA%\PoePriceCheckSyLiz` = สะอาดหมดจด
 
 **ตอนใช้งาน**
 - ปกติต่อเน็ตที่เดียวคือ **poe.ninja** (HTTPS) เพื่อดึงราคา — ราคารีเฟรชเองทุก 5-10 นาที (ตั้งได้)
 - ต่อเพิ่มเฉพาะเมื่อคุณใช้: กด **F7** = โหลดรูปไอคอนจาก `assets.poe.ninja` / `web.poecdn.com` · ติ๊ก "ถามราคาเทรดจริง" = `www.pathofexile.com`
-- อ่าน "ภาพหน้าจอ" อย่างเดียว (เหมือนกด print screen) — **ไม่**อ่าน/เขียนหน่วยความจำเกม **ไม่** inject **ไม่**กดปุ่มแทนผู้เล่น → อ่านรายละเอียดที่ [SECURITY.md](https://github.com/{REPO}/blob/{TAG}/SECURITY.md)
+- F7/F9 อ่านภาพในพื้นที่เกม ส่วนการอ่านคลิปบอร์ดอัตโนมัติต้องเปิดเอง — **ไม่**อ่าน/เขียนหน่วยความจำเกม **ไม่** inject **ไม่**กดปุ่มแทนผู้เล่น → อ่านรายละเอียดที่ [SECURITY.md](https://github.com/{REPO}/blob/{TAG}/SECURITY.md)
 
 ---
 
@@ -52,7 +51,7 @@ gh attestation verify "{ZIP}" --repo {REPO}
 
 ---
 
-## 🛠️ build เองจากซอร์ส (ทุกขั้นตอน — สำหรับคนอยากชัวร์ 100%)
+## 🛠️ build เองจากซอร์ส
 
 1. ลง **Python 3.13** จาก [python.org](https://www.python.org/downloads/) (ตอนติดตั้งติ๊ก **"Add python.exe to PATH"**)
 2. โหลดซอร์สโค้ดของเวอร์ชันนี้: [Source code (zip)](https://github.com/{REPO}/archive/refs/tags/{TAG}.zip) แล้วแตก zip (หรือ `git clone` แล้ว `git checkout {TAG}`)
@@ -61,7 +60,7 @@ gh attestation verify "{ZIP}" --repo {REPO}
    py -m pip install -r requirements.txt
    ```
 4. (จะลองรันจากซอร์สก่อนก็ได้ ไม่ต้อง build: `py run.py`)
-5. ดับเบิลคลิก **`build-onedir.bat`** → รอสักครู่ → ได้ไฟล์ `dist\PoE-Price-Check.zip` เหมือนตัวแจกทุกอย่าง
+5. ดับเบิลคลิก **`build-onedir.bat`** → รอสักครู่ → ได้ไฟล์ `dist\PoE-Price-Check.zip` สำหรับทดสอบเอง
    (หรือ `build.bat` = .exe ไฟล์เดียว พกง่ายกว่าแต่โดนแอนตี้ไวรัสเตือนมากกว่า)
 
 ---

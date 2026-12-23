@@ -4,12 +4,12 @@
 # --- OCR (ฟีเจอร์อ่านหน้าจอ) ---
 # binding โอเพนซอร์สของโปรเจกต์ PyWinRT (ไม่ใช่ของ Microsoft) สำหรับเรียก Windows OCR ในตัว Windows
 # (ส่วนจับภาพหน้าจอใช้ ctypes ล้วน ไม่ต้องมี dep)
-winrt-runtime==3.2.1
-winrt-Windows.Foundation==3.2.1
-winrt-Windows.Foundation.Collections==3.2.1
-winrt-Windows.Globalization==3.2.1
-winrt-Windows.Graphics.Imaging==3.2.1
-winrt-Windows.Media.Ocr==3.2.1
-winrt-Windows.Storage.Streams==3.2.1
+winrt-runtime==3.2.1; sys_platform == "win32"
+winrt-Windows.Foundation==3.2.1; sys_platform == "win32"
+winrt-Windows.Foundation.Collections==3.2.1; sys_platform == "win32"
+winrt-Windows.Globalization==3.2.1; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging==3.2.1; sys_platform == "win32"
+winrt-Windows.Media.Ocr==3.2.1; sys_platform == "win32"
+winrt-Windows.Storage.Streams==3.2.1; sys_platform == "win32"
 
 # --- สำหรับ build เป็น .exe: ดู requirements-build.txt ---

@@ -159,6 +159,24 @@ def game_in_foreground() -> bool:
     return bool(hwnd and _user32.GetClassNameW(hwnd, name, len(name))) and name.value == _GAME_CLASS
 
 
+def capture_game() -> tuple[Capture, int, int]:
+    """Only capture visible game client pixels on the primary monitor."""
+    hwnd = _user32.GetForegroundWindow()
+    rect = foreground_window_rect()
+    if not hwnd or not rect or not game_in_foreground() or hwnd != _user32.GetForegroundWindow():
+        raise RuntimeError("เปิดหน้าต่าง Path of Exile ไว้ด้านหน้าก่อนสแกน")
+    x, y, w, h = rect
+    sw, sh = screen_size()
+    left, top = max(x, 0), max(y, 0)
+    width, height = min(x + w, sw) - left, min(y + h, sh) - top
+    if width < 400 or height < 300:
+        raise RuntimeError("ย้ายเกมมาไว้บนจอหลักแล้วลองอีกครั้ง")
+    image = capture_region(left, top, width, height)
+    if hwnd != _user32.GetForegroundWindow() or rect != foreground_window_rect():
+        raise RuntimeError("หน้าต่างเปลี่ยนระหว่างสแกน กรุณาลองใหม่")
+    return image, left, top
+
+
 def capture_screen() -> Capture:
     """จับภาพทั้งจอหลัก."""
     w, h = screen_size()

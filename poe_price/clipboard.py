@@ -18,6 +18,24 @@ _user32.GetClipboardSequenceNumber.restype = wintypes.DWORD
 _user32.GetClipboardSequenceNumber.argtypes = []
 
 
+_user32.GetClipboardOwner.restype = wintypes.HWND
+_user32.GetForegroundWindow.restype = wintypes.HWND
+_user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+_user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+
+
+def owned_by_foreground() -> bool:
+    """Skip clipboard managers, other apps and unknown owners, even after Alt+Tab."""
+    owner = _user32.GetClipboardOwner()
+    front = _user32.GetForegroundWindow()
+    if not owner or not front:
+        return False
+    a, b = wintypes.DWORD(), wintypes.DWORD()
+    _user32.GetWindowThreadProcessId(owner, ctypes.byref(a))
+    _user32.GetWindowThreadProcessId(front, ctypes.byref(b))
+    return bool(a.value and a.value == b.value)
+
+
 class _POINT(ctypes.Structure):
     _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG)]
 

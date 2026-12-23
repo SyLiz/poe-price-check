@@ -21,6 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .network import opener, read_limited
 from . import __version__
 from .leagues import LeagueIndex, parse_index_state
 from .models import PriceEntry
@@ -67,7 +68,7 @@ ALL_TYPES: tuple[str, ...] = EXCHANGE_TYPES + UNIQUE_TYPES
 
 # บอกชื่อโปรแกรมตรง ๆ ทุกที่ที่ต่อ (ไม่ปลอมเป็นเบราว์เซอร์) — เจ้าของเว็บจะได้รู้ว่าใครเรียก
 # และติดต่อได้. ลองกับ poe.ninja แล้ว (ธ.ค. 2026) ได้ข้อมูลครบทุกหมวด ไม่ต้องมี Referer.
-USER_AGENT = f"PoePriceCheck/{__version__} (+https://github.com/nokranger/poe-price-check)"
+USER_AGENT = f"PoePriceCheck/{__version__} (+https://github.com/SyLiz/poe-price-check)"
 _HEADERS = {"User-Agent": USER_AGENT, "Accept": "application/json"}
 
 
@@ -86,11 +87,11 @@ def fetch_type(league: str, exchange_type: str, timeout: float = 30.0) -> dict[s
     """ดึงและ parse ราคา 1 หมวด. ถ้า fail จะ raise PriceFetchError."""
     req = build_request(league, exchange_type)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8")
+        with opener.open(req, timeout=timeout) as resp:
+            raw = read_limited(resp).decode("utf-8")
     except urllib.error.HTTPError as exc:
         raise PriceFetchError(f"{exchange_type}: HTTP {exc.code}") from exc
-    except (urllib.error.URLError, TimeoutError) as exc:
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         raise PriceFetchError(f"{exchange_type}: {exc}") from exc
     if exchange_type in UNIQUE_TYPES:
         return parse_item_response(raw)
@@ -106,8 +107,8 @@ def fetch_league_index(timeout: float = 10.0) -> LeagueIndex:
     """
     req = urllib.request.Request(LEAGUES_URL, headers=_HEADERS)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8")
+        with opener.open(req, timeout=timeout) as resp:
+            raw = read_limited(resp).decode("utf-8")
         return parse_index_state(raw)
     except urllib.error.HTTPError as exc:
         raise PriceFetchError(f"leagues: HTTP {exc.code}") from exc
@@ -139,7 +140,7 @@ def parse_response(raw: str) -> dict[str, PriceEntry]:
         key = normalize(name_map[line_id])
         if not key:
             continue
-        result[key] = to_entry(line.get("primaryValue"), icons[line_id])
+        result[key] = to_entry(line.get("primaryValue"), icons[line_id], name_map[line_id])
 
     return result
 
@@ -156,7 +157,7 @@ def parse_item_response(raw: str) -> dict[str, PriceEntry]:
         raise ValueError("item overview ไม่ใช่ JSON object")
     to_entry = _entry_converter(obj.get("core") or {})
 
-    best: dict[str, tuple[tuple, object, str | None]] = {}
+    best: dict[str, tuple[tuple, object, str | None, str]] = {}
     for line in obj.get("lines") or []:
         if not isinstance(line, dict):
             continue
@@ -176,9 +177,9 @@ def parse_item_response(raw: str) -> dict[str, PriceEntry]:
             keys.append(variant_key(key, base))
         for k in keys:
             if k not in best or rank > best[k][0]:
-                best[k] = (rank, value, line.get("icon"))
+                best[k] = (rank, value, line.get("icon"), line["name"])
 
-    return {key: to_entry(value, icon) for key, (_, value, icon) in best.items()}
+    return {key: to_entry(value, icon, name) for key, (_, value, icon, name) in best.items()}
 
 
 # ตัวคั่นของ key ราคาแยกตามฐาน ("ชื่อ|ฐาน"). normalize() ลบ "|" ทิ้งเสมอ จึงไม่มีทาง
@@ -204,15 +205,15 @@ def _entry_converter(core: dict):
     exalted_per_primary = 1.0 if primary == "exalted" else float(rates.get("exalted") or 1.0)
     chaos_per_primary = 1.0 if primary == "chaos" else float(rates.get("chaos") or 0.0)
 
-    def to_entry(primary_value, icon: str | None = None) -> PriceEntry:
+    def to_entry(primary_value, icon: str | None = None, name: str = "") -> PriceEntry:
         if primary_value is None:
-            return PriceEntry(0.0, 0.0, has_market_data=False, icon=icon)
+            return PriceEntry(0.0, 0.0, has_market_data=False, icon=icon, display_name=name)
         primary_value = float(primary_value)
         return PriceEntry(
             primary_value * divine_per_primary,
             primary_value * exalted_per_primary,  # ไม่ปัด — ของถูกคูณจำนวนกองแล้วต้องยังตรง
             primary_value * chaos_per_primary,
-            icon=icon,
+            icon=icon, display_name=name,
         )
 
     return to_entry

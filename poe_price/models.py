@@ -25,6 +25,7 @@ class PriceEntry:
     chaos_value: float = 0.0
     has_market_data: bool = True
     icon: str | None = None  # ลิงก์รูปไอคอน (ใช้กับโหมดจำรูป) — แค่เก็บลิงก์ ไม่ได้โหลด
+    display_name: str = ""
 
 
 @dataclass(frozen=True, slots=True)

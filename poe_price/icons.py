@@ -18,22 +18,13 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
 from .capture import Capture
+from .network import opener, read_limited
 from .client import USER_AGENT
 from .icon_match import CELL, COARSE, IconLibrary, IconTemplate
 
 ICON_HOSTS = frozenset({"assets.poe.ninja", "web.poecdn.com"})
 _MAX_BYTES = 2_000_000  # รูปจริงใหญ่สุดไม่กี่สิบ KB
 _WORKERS = 6
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """ไม่ตาม redirect — กันถูกพาไป host อื่นนอกจากที่อนุญาต."""
-
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-_opener = urllib.request.build_opener(_NoRedirect)
 
 
 def allowed(url: str) -> bool:
@@ -45,11 +36,8 @@ def download(url: str, timeout: float = 20.0) -> bytes:
     if not allowed(url):
         raise ValueError(f"ไม่โหลดรูปจาก host นอกรายชื่อ: {url}")
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with _opener.open(req, timeout=timeout) as resp:
-        data = resp.read(_MAX_BYTES + 1)
-    if len(data) > _MAX_BYTES:
-        raise ValueError(f"รูปใหญ่ผิดปกติ: {url}")
-    return data
+    with opener.open(req, timeout=timeout) as resp:
+        return read_limited(resp, _MAX_BYTES)
 
 
 def cell_shape(width: int, height: int) -> tuple[int, int]:
@@ -113,6 +101,8 @@ def decode_icon(data: bytes) -> bytes:
     async def run() -> bytes:
         decoder = await _open(data)
         w, h = cell_shape(decoder.pixel_width, decoder.pixel_height)
+        if not (1 <= w <= 8 and 1 <= h <= 8):
+            raise ValueError("unexpected icon dimensions")
         return (bytes((w, h)) + await _pixels(decoder, w * CELL, h * CELL)
                 + await _pixels(decoder, w * COARSE, h * COARSE))
 
@@ -154,8 +144,10 @@ class IconStore:
     def _read(self, url: str) -> bool:
         try:
             with open(self._path(url), "rb") as f:
-                data = f.read()
+                data = read_limited(f, 2 + 64 * (CELL**2 + COARSE**2) * 4)
             w, h = data[0], data[1]
+            if not (1 <= w <= 8 and 1 <= h <= 8):
+                return False
             fine, small = w * h * CELL * CELL * 4, w * h * COARSE * COARSE * 4
             if len(data) != 2 + fine + small:
                 return False
