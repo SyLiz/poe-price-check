@@ -73,6 +73,10 @@ def open_help(parent: tk.Misc, config: AppConfig) -> tk.Toplevel:
     add(f"{config.settings_key}     เปิดหน้าตั้งค่า (หรือเปิดไฟล์ Settings ในโฟลเดอร์โปรแกรม)")
     add("Ctrl + Alt + Q     ปิดโปรแกรม")
 
+    add("ภาษาเกม", "h")
+    add("•  เปิด OpenThai ในแท็บราคาและหน้าจอ เพื่ออ่านชื่อไทยพร้อมจำนวนบนแผงแลกของ")
+    add("•  ครั้งแรกโหลดโมเดลจาก Hugging Face และรายชื่อจาก GitHub แล้วเก็บไว้ในเครื่อง")
+    add("•  ข้ามแถวที่อ่านไม่ชัดหรือไม่มีชื่อในตาราง เกมภาษาอังกฤษใช้ Windows OCR ได้ตามเดิม")
     add("เคล็ดลับ", "h")
     add(f"•  เลื่อนหน้า/เปลี่ยนของ แล้วกด {config.toggle_key} ใหม่ เพื่ออ่านอีกรอบ")
     add("•  6 (2 each) คือราคารวมประมาณ 6 จาก 3 ชิ้น ชิ้นละ 2 สีเขียวคือยอดรวมสูงสุด")
@@ -177,6 +181,11 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     floating = tk.BooleanVar(win, config.floating_button)
     ttk.Checkbutton(general, text="แสดงปุ่มลอย  ·  คลิกซ้ายอ่านชื่อ  คลิกขวาจำรูป",
                     variable=floating).grid(row=6, column=0, columnspan=2, sticky="w", pady=4)
+    thai = tk.BooleanVar(win, config.thai_ocr)
+    ttk.Checkbutton(general, text="อ่านชื่อไทย + อังกฤษด้วย OpenThai (ทดลอง)",
+                    variable=thai).grid(row=7, column=0, columnspan=2, sticky="w", pady=4)
+    ttk.Label(general, text="สแกนครั้งแรกโหลดข้อมูลประมาณ 4 MB · อ่านภาพในเครื่อง",
+              foreground="#495c70").grid(row=8, columnspan=2, sticky="w", padx=18)
     msg = ttk.Label(body, foreground="#a52719")
 
     if on_refresh:
@@ -187,7 +196,7 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
             on_refresh()
             msg.configure(text="ดูสถานะการอัปเดตที่มุมซ้ายบนของจอ", foreground="#155b50")
         ttk.Button(general, text="ดึงราคาใหม่ตอนนี้", command=refresh_now).grid(
-            row=7, column=1, sticky="ew", pady=(8, 0))
+            row=9, column=1, sticky="ew", pady=(8, 0))
 
     shortcuts = {}
     for i, (field, label) in enumerate((("toggle_key", "อ่านชื่อและแสดงราคา"),
@@ -227,7 +236,7 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
         result = dict(chosen, league=league.get().strip() or config.league,
                       currency=currency.get(), window_alpha=round(alpha.get()),
                       auto_hide=times[hide.get()], hide_on_click=click.get(),
-                      floating_button=floating.get(), refresh_minutes=int(refresh.get()),
+                      thai_ocr=thai.get(), floating_button=floating.get(), refresh_minutes=int(refresh.get()),
                       clipboard_mode=clip.get(), trade_enabled=clip.get() and trade.get())
         win.destroy()
         on_save(result)

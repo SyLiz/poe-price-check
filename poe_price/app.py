@@ -59,6 +59,7 @@ class App:
         self.overlay = Overlay(alpha=config.window_alpha)
         self.queue: queue.Queue = queue.Queue()
         self._engine = None
+        self._engine_thai = False
         self._hotkeys: HotkeyListener | None = None
         self._running = True
         self._showing = False       # กำลังโชว์ราคาค้างอยู่ไหม (one-shot toggle)
@@ -439,6 +440,7 @@ class App:
         c.window_alpha = new["window_alpha"]
         c.auto_hide = new["auto_hide"]
         c.hide_on_click = new["hide_on_click"]
+        c.thai_ocr = new["thai_ocr"]
         c.floating_button = new["floating_button"]
         self._configure_button()
         c.refresh_minutes = new["refresh_minutes"]
@@ -605,11 +607,16 @@ class App:
 
     def _scan_once(self, epoch: int) -> None:
         """สแกนหน้าต่างเกม "ครั้งเดียว" แล้วส่งผลกลับ Tk thread. ไม่วนลูป ไม่ล้างจอซ้ำ = ไม่กะพริบ."""
-        if self._engine is None:
+        thai = self.config.thai_ocr
+        if self._engine is None or self._engine_thai != thai:
             try:
-                from .ocr import create_default_engine
-
-                self._engine = create_default_engine()
+                if thai:
+                    from .ocr.openthai import OpenThaiEngine
+                    self._engine = OpenThaiEngine(lambda msg: self.queue.put(("scan_progress", msg)))
+                else:
+                    from .ocr import create_default_engine
+                    self._engine = create_default_engine()
+                self._engine_thai = thai
             except Exception as exc:
                 self.queue.put(("scan_failed", f"OCR ใช้ไม่ได้: {exc}"))
                 return
@@ -894,6 +901,16 @@ def _warn_startup_failed(log_path: str | None) -> None:
     )
 
 
+def _load_cpp_runtime():
+    # PyWinRT bundles an older msvcp140 next to its extensions. Load the system
+    # runtime first so switching from English OCR / icon mode to ONNX is safe.
+    import ctypes
+    try:
+        return ctypes.WinDLL("msvcp140.dll", winmode=0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
+    except OSError:
+        return None  # machines without the redistributable can still use Windows OCR
+
+
 def main() -> int:
     import argparse
     import os
@@ -923,12 +940,31 @@ def main() -> int:
         except (AttributeError, ValueError):
             pass
 
+    _runtime = _load_cpp_runtime()
     parser = argparse.ArgumentParser(prog="poe_price.app", description="PoE2 price overlay")
     parser.add_argument("--league", help="ระบุชื่อลีก (ทับค่าใน config)")
     parser.add_argument("--selftest", action="store_true",
                         help="ทดสอบ OCR ด้วยภาพว่างแล้วออก (เช็คว่า winrt ใช้ได้ โดยเฉพาะในไฟล์ .exe)")
+    parser.add_argument("--selftest-thai", metavar="PNG", help="ตรวจ OpenThai จากไฟล์ PNG โดยไม่จับหน้าจอ")
     parser.add_argument("--settings", action="store_true", help="เปิดพร้อมหน้าตั้งค่า")
     args = parser.parse_args()
+
+    if args.selftest_thai:
+        from PIL import Image
+        from .capture import Capture
+        from .ocr.openthai import OpenThaiEngine
+        try:
+            with Image.open(args.selftest_thai, formats=["PNG"]) as image:
+                if image.width * image.height > 16_000_000:
+                    raise ValueError("image too large")
+                cap = Capture(image.convert("RGB").tobytes("raw", "BGRX"), *image.size)
+            result = OpenThaiEngine().recognize(cap)
+            count = sum(line.exact_key is not None for line in result.lines)
+            print(f"OPENTHAI matched rows = {count}")
+            return 0 if count else 1
+        except Exception as exc:
+            print(f"OPENTHAI FAIL: {exc}")
+            return 1
 
     if args.selftest:
         from .capture import Capture, set_dpi_aware

@@ -13,3 +13,8 @@ winrt-Windows.Media.Ocr==3.2.1; sys_platform == "win32"
 winrt-Windows.Storage.Streams==3.2.1; sys_platform == "win32"
 
 # --- สำหรับ build เป็น .exe: ดู requirements-build.txt ---
+
+# Local OpenThai detection and recognition (Windows overlay)
+numpy==2.5.5; sys_platform == "win32"
+pillow==12.3.0; sys_platform == "win32"
+onnxruntime==1.23.2; sys_platform == "win32"

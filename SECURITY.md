@@ -7,7 +7,8 @@
 - หน้าตลาด (`--market`) ดึงลีกและราคาจาก poe.ninja แล้วค้นหาในเครื่อง อ่านคลิปบอร์ดเมื่อผู้ใช้สั่งวางเท่านั้น ไม่มี global hotkey และไม่ใช้ Win32 หรือ OCR
 - Overlay เก็บการตั้งค่า log วินิจฉัยและแคชรูปใน `%LOCALAPPDATA%\PoePriceCheckSyLiz` ตรวจ log ก่อนแชร์ ไม่เขียนไฟล์ผล OCR หรือผลจำรูปแบบเดิม
 - โค้ดเรียก API ด้วย HTTPS จำกัดผลตอบกลับไม่เกิน 8 MiB ต่อคำขอ และรูปไม่เกิน 2,000,000 ไบต์ ไม่ตาม redirect ผู้ให้บริการยังเห็น IP และข้อมูลคำขอ เช่น ลีกและหมวดที่เลือก
-- **บอกชื่อโปรแกรมตรง ๆ ทุกที่ที่ต่อ** — User-Agent คือ `PoePriceCheck/<เวอร์ชัน>` + ลิงก์ repo นี้
+- **เมื่อเปิด OpenThai แล้วสแกน** โปรแกรมจะขอไฟล์ชื่อไทยจาก `raw.githubusercontent.com` และโมเดล ONNX พร้อมพจนานุกรมและ NOTICE จาก `huggingface.co` ตามรุ่นที่ระบุใน [thai_assets.py](poe_price/ocr/thai_assets.py) เฉพาะการโหลดโมเดลและไฟล์ประกอบอนุญาตให้ตาม HTTPS redirect ไปยัง huggingface.co และโดเมนย่อยของ hf.co ตรวจ SHA256 ก่อนใช้ทุกครั้ง เก็บไฟล์ใน `%LOCALAPPDATA%\PoePriceCheckSyLiz\openthai-2.2` ดาวน์โหลดใหม่เฉพาะไฟล์ที่ขาดหรือผิด ไม่ส่งภาพหรือข้อความที่อ่านได้ไปยังผู้ให้บริการ
+- **การขอราคาและไอคอน** — User-Agent คือ `PoePriceCheck/<เวอร์ชัน>` + ลิงก์ repo นี้
   ไม่ปลอมเป็นเบราว์เซอร์ และไม่มีข้อมูลเครื่อง/ผู้ใช้
 - **เฉพาะเมื่อกดปุ่มจำรูป (F3):** โหลดรูปไอคอนไอเทมจาก `assets.poe.ninja` และ `web.poecdn.com`
   (เซิร์ฟเวอร์รูปของ GGG) เก็บไว้ในเครื่อง (~16 MB ที่ `%LOCALAPPDATA%\PoePriceCheckSyLiz\icons`) —
@@ -27,6 +28,7 @@
   - price core + จับภาพหน้าจอ = **ไม่มี dependency เลย** (Python standard library + ctypes)
   - OCR = ใช้ `winrt-*` ซึ่งเป็น binding **โอเพนซอร์สของโปรเจกต์ [PyWinRT](https://github.com/pywinrt/pywinrt)** (ชุมชนดูแล
     ไม่ใช่ของ Microsoft) เรียก OCR ที่มากับ Windows — ล็อกเวอร์ชันไว้ใน `requirements.txt`
+  - OpenThai 2.2 ใช้ ONNX Runtime บน CPU, Pillow และ NumPy เพื่อหาแถวและอ่านตัวอักษรในเครื่อง
   - GUI = `tkinter` (มากับ Python)
 - หากต้องการตรวจโค้ดก่อนใช้ ให้รันจากซอร์สเอง (`py -m poe_price.app`) แทนการรับ .exe จากคนอื่น
   หรือ build .exe เองจากซอร์สที่อ่านแล้ว

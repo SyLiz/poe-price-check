@@ -80,7 +80,12 @@ def scan_lines(repo: PriceRepository, ocr: OcrResult) -> list[ScanRow]:
     rows: list[ScanRow] = []
     for line in ocr.lines:
         qty, name = parse_quantity(line.text)
-        rows.append(ScanRow(line=line, quantity=qty, result=repo.match(name)))
+        if line.exact_key is not None:
+            entry = repo.snapshot.prices.get(line.exact_key)
+            result = MatchResult(line.exact_key, entry, exact=entry is not None, method="thai")
+        else:
+            result = repo.match(name)
+        rows.append(ScanRow(line=line, quantity=qty, result=result))
     return rows
 
 

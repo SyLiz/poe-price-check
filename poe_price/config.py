@@ -44,6 +44,7 @@ class AppConfig:
     icon_key: str = "F3"                # จำรูปไอคอนในตาราง (Ritual / กระเป๋า / stash)
     settings_key: str = "F8"            # เปิดหน้าตั้งค่า (F8 ชนปุ่มถ่ายภาพหน้าจอของเกม -> ให้เปลี่ยนได้)
     auto_hide: int = 30                 # ราคาจาก F2/F3 หายเองกี่วินาที (0 = ค้างจนกดปุ่มซ้ำ)
+    thai_ocr: bool = False
     floating_button: bool = True
     button_position: tuple[int, int] | None = None
     hide_on_click: bool = True          # ซ่อนป้ายทันทีที่คลิก โดยเกมยังรับคลิกตามปกติ
@@ -113,6 +114,7 @@ class AppConfig:
             icon_key=text("icon_key"),
             settings_key=text("settings_key"),
             auto_hide=max(0, number("auto_hide")),
+            thai_ocr=flag("thai_ocr"),
             floating_button=flag("floating_button"),
             button_position=tuple(position) if position else None,
             hide_on_click=flag("hide_on_click"),
