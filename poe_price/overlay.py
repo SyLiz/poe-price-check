@@ -17,6 +17,8 @@ import tkinter as tk
 from ctypes import wintypes
 from dataclasses import dataclass
 
+from PIL import Image, ImageTk
+
 _GWL_EXSTYLE = -20
 _WS_EX_LAYERED = 0x00080000
 _WS_EX_TRANSPARENT = 0x00000020  # คลิกทะลุ (เมาส์ทุกอย่างผ่านไปหาเกม)
@@ -40,7 +42,8 @@ _BG_PAD_Y = 2
 _FONT = ("Leelawadee UI", 12, "bold")
 _COMPACT_FONT = ("Segoe UI", 9, "bold")
 _COMPACT_ICON = 13  # px ความสูงไอคอนในป้ายเล็ก
-_ICON_TARGET = 22  # px ความสูงไอคอนที่ต้องการ (รูปต้นฉบับ 64px -> subsample)
+_ICON_TARGET = 22
+_ROW_ICON_HEIGHT = 32
 
 # ---- panel ข่าวลือ Expedition (ตาราง Rumour | Map | Mods | Rating) ----
 _PANEL_FONT = ("Leelawadee UI", 11)
@@ -139,21 +142,21 @@ class Overlay:
         self._visible = True
         self._icons = self._load_icons(_ICON_TARGET)
         self._small_icons = self._load_icons(_COMPACT_ICON)
-        self._row_icons = self._load_icons(32)
+        self._row_icons = self._load_icons(_ROW_ICON_HEIGHT)
 
-    def _load_icons(self, target: int) -> dict[str, tk.PhotoImage]:
-        """โหลดไอคอน currency แล้วย่อให้สูง ~target. ถ้าหาไฟล์ไม่เจอก็คืน dict ว่าง
-        (render จะ fallback ไปโชว์ชื่อหน่วยเป็นตัวอักษรแทน)."""
-        icons: dict[str, tk.PhotoImage] = {}
+    def _load_icons(self, target: int) -> dict[str, ImageTk.PhotoImage]:
+        """ให้ไอคอนทุกชนิดสูงเท่ากันโดยรักษาสัดส่วนเดิมของรูปเข็มขัดไว้."""
+        icons: dict[str, ImageTk.PhotoImage] = {}
         for unit, filename in _ICON_FILES.items():
             path = os.path.join(_img_dir(), filename)
             if not os.path.exists(path):
                 continue
             try:
-                img = tk.PhotoImage(file=path, master=self.root)
-                factor = max(1, round(img.height() / target))
-                icons[unit] = img.subsample(factor, factor) if factor > 1 else img
-            except tk.TclError as exc:
+                with Image.open(path) as img:
+                    width = max(1, round(img.width * target / img.height))
+                    resized = img.convert("RGBA").resize((width, target), Image.Resampling.LANCZOS)
+                    icons[unit] = ImageTk.PhotoImage(resized, master=self.root)
+            except (OSError, tk.TclError) as exc:
                 print(f"[overlay] โหลดไอคอน {filename} ไม่ได้: {exc}")
         return icons
 

@@ -17,6 +17,19 @@ from poe_price.scan import ScanRow, scan_lines
 
 
 class LabelTests(unittest.TestCase):
+    def test_specials_share_price_row_layout(self):
+        labels = ("3x Chaos Orb", "5x Random Currency", "Unique Belt", "ไอเทมยูนิคที่พบได้ยาก")
+        lines = tuple(OcrLine(name, (OcrWord(name, 100, 60 * i, 180, 20),))
+                      for i, name in enumerate(labels))
+        repo = Mock()
+        repo.match.return_value = MatchResult("chaos orb", PriceEntry(1, 1, 1))
+        rows = scan_lines(repo, OcrResult(lines))
+        items = App.__new__(App)._rows_to_items(rows, (50, 20, 800, 800), "chaos")
+        self.assertEqual([it.unit for it in items], ["chaos", "mirror", "mageblood", "mageblood"])
+        self.assertEqual([it.text for it in items[1:]], ["5x", "Mageblood", "Mageblood"])
+        for i, item in enumerate(items):
+            self.assertEqual((item.row_left, item.x, item.y), (150, 368, 30 + 60 * i))
+
     def test_thai_reward_has_same_belt_and_label_as_english(self):
         app = App.__new__(App)
         repo = Mock()

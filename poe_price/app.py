@@ -749,27 +749,20 @@ class App:
             bx, by, bw, bh = r.line.bbox
             x = off_x + bx + bw + 8       # ชิดขวาของชื่อชิ้นนั้น
             y = off_y + by + bh / 2
-            # ของพิเศษ/มุกปั่น ๆ (เช่น Random Currency -> กระจก, Unique -> Mageblood)
-            # เช็คก่อนราคาปกติ เพราะชื่อพวกนี้ไม่มีใน poe.ninja อยู่แล้ว
-            special = r.special
-            if special is not None:
-                items.append(OverlayItem(x, y, special.text, unit=special.icon,
-                                         color=special.color))
-                continue
             if r.line.hint:
                 items.append(OverlayItem(x, y, r.line.hint))
                 continue
-            if r.matched:
-                e = r.result.entry
-                if not e.has_market_data:
-                    items.append(OverlayItem(x, y, "?", color="#9aa0a6"))
-                    continue
+            if r.special is not None:
+                text, icon, color = r.special.text, r.special.icon, r.special.color
+            elif r.matched and r.result.entry.has_market_data:
                 value = r.total(unit)
+                text, icon = fmt_stack(value, r.quantity), unit
                 color = "#45ff76" if value == best and value > 0 else "#ffffff"
-                items.append(OverlayItem(x + 30, y, fmt_stack(value, r.quantity), unit=unit,
-                                         color=color, row_left=off_x + bx))
-            elif r.result.is_gem:
-                items.append(OverlayItem(x, y, "?", color="#9aa0a6"))
+            else:
+                if r.matched or r.result.is_gem:
+                    items.append(OverlayItem(x, y, "?", color="#9aa0a6"))
+                continue
+            items.append(OverlayItem(x + 30, y, text, unit=icon, color=color, row_left=off_x + bx))
         return items
 
     # ---- ui helper ---------------------------------------------------------
