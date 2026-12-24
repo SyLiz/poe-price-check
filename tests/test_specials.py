@@ -26,6 +26,14 @@ class TestSpecials(unittest.TestCase):
         # เจอเป็น substring กลางบรรทัด + มีอักขระแปลกจาก OCR ก็ยังจับได้
         self.assertIsNotNone(match_special(">> 5x  Random-Currency <<"))
 
+    def test_thai_rare_unique_uses_english_belt(self):
+        for label in ("ไอเทมยูนิคที่พบได้ยาก", "ไอเทม ยูนิค ที่พบได้ยาก", "ไอเทมยูนิคทีพบได้ยาก",
+                      "1x เข็มขัดยูนิค", "เครื่องประดับยูนิค"):
+            with self.subTest(label=label):
+                self.assertEqual(match_special(label), match_special("Rare Unique Item"))
+        for label in ("ไอเทมยูนิค", "ไอเทมยูนิคที่พบได้ง่าย", "1x โลหะหลากสี"):
+            self.assertIsNone(match_special(label))
+
     def test_normal_item_is_none(self):
         self.assertIsNone(match_special("Chaos Orb"))
         self.assertIsNone(match_special("Prismatic Alloy"))

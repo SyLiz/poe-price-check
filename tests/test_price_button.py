@@ -12,11 +12,24 @@ from poe_price.clip_price import fmt_stack
 from poe_price.config import AppConfig
 from poe_price.matcher import MatchResult
 from poe_price.models import PriceEntry
-from poe_price.ocr.base import OcrLine, OcrWord
-from poe_price.scan import ScanRow
+from poe_price.ocr.base import OcrLine, OcrResult, OcrWord
+from poe_price.scan import ScanRow, scan_lines
 
 
 class LabelTests(unittest.TestCase):
+    def test_thai_reward_has_same_belt_and_label_as_english(self):
+        app = App.__new__(App)
+        repo = Mock()
+        def overlay(text):
+            line = OcrLine(text, (OcrWord(text, 30, 40, 160, 20),))
+            rows = scan_lines(repo, OcrResult((line,)))
+            return app._rows_to_items(rows, None, "chaos")[0]
+
+        belt = overlay("ไอเทมยูนิคที่พบได้ยาก")
+        self.assertEqual(belt, overlay("Rare Unique Item"))
+        self.assertEqual((belt.unit, belt.text), ("mageblood", "Mageblood"))
+        repo.match.assert_not_called()
+
     def test_unit_rounding_and_small_values(self):
         self.assertEqual(fmt_stack(5.91, 3), "6 (2 each)")
         self.assertEqual(fmt_stack(3.45, 3), "3.6 (1.2 each)")

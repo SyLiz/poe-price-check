@@ -740,12 +740,10 @@ class App:
         พิกัด OCR อิงมุมซ้ายบนของภาพที่จับ จึงบวก offset ของ region (ถ้าล็อกพื้นที่ไว้)
         ให้กลายเป็นพิกัดจอจริง."""
         from .clip_price import fmt_stack
-        from .specials import match_special
 
         off_x, off_y = (region[0], region[1]) if region is not None else (0, 0)
         items: list[OverlayItem] = []
-        totals = [r.total(unit) for r in rows if r.matched and r.result.entry.has_market_data
-                  and match_special(r.line.text) is None]
+        totals = [r.total(unit) for r in rows if r.matched and r.result.entry.has_market_data]
         best = max(totals) if len(totals) > 1 else None
         for r in rows:
             bx, by, bw, bh = r.line.bbox
@@ -753,10 +751,13 @@ class App:
             y = off_y + by + bh / 2
             # ของพิเศษ/มุกปั่น ๆ (เช่น Random Currency -> กระจก, Unique -> Mageblood)
             # เช็คก่อนราคาปกติ เพราะชื่อพวกนี้ไม่มีใน poe.ninja อยู่แล้ว
-            special = match_special(r.line.text)
+            special = r.special
             if special is not None:
                 items.append(OverlayItem(x, y, special.text, unit=special.icon,
                                          color=special.color))
+                continue
+            if r.line.hint:
+                items.append(OverlayItem(x, y, r.line.hint))
                 continue
             if r.matched:
                 e = r.result.entry
@@ -955,8 +956,11 @@ def main() -> int:
                 cap = Capture(image.convert("RGB").tobytes("raw", "BGRX"), *image.size)
             result = OpenThaiEngine().recognize(cap)
             count = sum(line.exact_key is not None for line in result.lines)
-            print(f"OPENTHAI matched rows = {count}")
-            return 0 if count else 1
+            from .specials import match_special
+            specials = sum(match_special(line.text) is not None for line in result.lines)
+            hints = sum(bool(line.hint) for line in result.lines)
+            print(f"OPENTHAI matched rows = {count}, specials = {specials}, hints = {hints}")
+            return 0 if count or specials else 1
         except Exception as exc:
             print(f"OPENTHAI FAIL: {exc}")
             return 1

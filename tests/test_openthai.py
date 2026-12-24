@@ -59,6 +59,40 @@ class Labels(unittest.TestCase):
         self.assertEqual(engine.recognize(image).lines, ())
         engine.windows.recognize.assert_called_once_with(image)
 
+    def read_row(self, *readings):
+        engine = OpenThaiEngine.__new__(OpenThaiEngine)
+        engine.names = ItemNames({"Orb": "Orb", "Greater Orb": "Orb ชั้นสูง", "Example": "กิ่งไม้"})
+        engine._boxes = Mock(return_value=[(2, 4, 35, 14)])
+        engine._read = Mock(side_effect=readings)
+        engine.windows = Mock()
+        result = engine.recognize(Capture(bytes(6400), 40, 40))
+        engine.windows.recognize.assert_not_called()
+        return result, [call.args[2] for call in engine._read.call_args_list]
+
+    def test_unpriced_reward_without_stack_survives_thai_scan(self):
+        ocr, modes = self.read_row(("ไอเทมยูนิคที่พบได้ยาก", .99))
+        self.assertEqual(modes, ["wide"])
+        row, = scan_lines(SimpleNamespace(), ocr)
+        self.assertFalse(row.matched)
+        self.assertEqual(row.special.icon, "mageblood")
+        self.assertEqual(row.line.bbox, (2, 4, 33, 10))
+
+    def test_missing_count_reframes_without_guessing(self):
+        ocr, modes = self.read_row(("x กิ่งไม้", .99), ("2x กิ่งไม้", .97))
+        self.assertEqual(modes, ["wide", "tight"])
+        self.assertEqual(ocr.lines[0].text, "2x Example")
+        failed, _ = self.read_row(("x กิ่งไม้", .99), ("x กิ่งไม้", .99))
+        self.assertFalse(failed.lines)
+
+    def test_obscured_tier_cannot_be_priced_as_base(self):
+        for retry in ("3x Orb ชั้นสี", "3x Orb", "3x กิ่งไม้"):
+            ocr, _ = self.read_row(("3x Orb ชั้น", .98), (retry, .99))
+            row, = scan_lines(SimpleNamespace(), ocr)
+            self.assertFalse(row.matched)
+            self.assertEqual(row.line.hint, "ระดับไม่ชัด")
+        ocr, _ = self.read_row(("3x Orb ชั้น", .98), ("3x Orb ชั้นสูง", .99))
+        self.assertEqual(ocr.lines[0].exact_key, "greater orb")
+
     def test_ctc_and_separate_rows(self):
         scores = np.eye(3)[[1, 1, 0, 1, 2, 2, 0]]
         self.assertEqual(_decode(scores, ["", "ก", "ข"]), ("กกข", 1.))

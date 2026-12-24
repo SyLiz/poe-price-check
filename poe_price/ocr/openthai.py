@@ -10,11 +10,14 @@ from PIL import Image
 from .base import OcrLine, OcrResult, OcrWord
 from .thai_assets import load_assets
 from ..normalizer import normalize
+from ..specials import match_special
 
 _STACK = re.compile(r"([1-9][0-9]{0,2}|[Il|])\s*[xX×]\s*(.+)")
 _LEVEL = re.compile(r"(.+?)\s*(?:\((?:เลเวล|level)\s*([1-9][0-9]?)\)|(?:เลเวล|level)\s*([1-9][0-9]?))", re.I)
 _LEVELLED = {"Uncut Skill Gem", "Uncut Support Gem", "Uncut Spirit Gem", "Thaumaturgic Flux"}
 _THAI = re.compile("[ก-๛]")
+_TIER = re.compile(r"(.+?)ชั้น[ก-๛]{0,3}")
+_MISSING_COUNT = re.compile(r"[xX×]\s*(.+)")
 
 
 def _key(label: str) -> str:
@@ -31,6 +34,14 @@ class ItemNames:
                 key = _key(label)
                 if key and self.names.setdefault(key, english) != english:
                     self.names[key] = None  # ambiguous, never guess a price
+        self.tiered = {m[1] for key in self.names if (m := _TIER.fullmatch(key))}
+
+    def tier_base(self, text: str) -> str | None:
+        stack = _STACK.fullmatch(text.strip())
+        if not stack:
+            return None
+        tier = _TIER.fullmatch(_key(stack[2]))
+        return tier[1] if tier and tier[1] in self.tiered else None
 
     def parse(self, text: str):
         match = _STACK.fullmatch(text.strip())
@@ -108,19 +119,24 @@ class OpenThaiEngine:
         for l, t, r, b in _regions(heat):
             yield round(l * w / rw), round(t * h / rh), round(r * w / rw), round(b * h / rh)
 
-    def _read(self, image, box, retry):
+    def _read(self, image, box, mode):
         x, y, right, bottom = box
-        pad = round((bottom - y) * (.85 if retry else .6))
-        # Extra horizontal space recovers narrow leading digits. Avoid adjacent rows.
-        vertical = round((bottom - y) * .7) if retry else pad
-        line = image.crop((max(0, x - pad), max(0, y - vertical),
-                           min(image.width, right + pad), min(image.height, bottom + vertical))).convert("L")
-        width = round(48 * line.width / line.height * (1.15 if retry else 1))
+        # Small 1x prefixes can sit outside the detector box. Leave less room on
+        # the right to avoid neighbouring icons. Retry with a softer, wider glyph.
+        height = bottom - y
+        soft = mode == "soft"
+        left_pad = round(height * {"wide": 1.5, "tight": .6, "soft": .85}[mode])
+        right_pad = round(height * (.85 if soft else .7))
+        vertical = round(height * (.7 if soft else .6))
+        line = image.crop((max(0, x - left_pad), max(0, y - vertical),
+                           min(image.width, right + right_pad), min(image.height, bottom + vertical))).convert("L")
+        width = round(48 * line.width / line.height * (1.15 if soft else 1))
         if not 16 <= width <= 3200:
             return "", 0.
-        gray = np.asarray(line.resize((width, 48), Image.Resampling.BILINEAR), np.float32)
+        resample = Image.Resampling.BILINEAR if soft else Image.Resampling.LANCZOS
+        gray = np.asarray(line.resize((width, 48), resample), np.float32)
         low, high = np.percentile(gray, [3, 90])
-        gray = (gray - (low + high) / 2) * (2.2 if retry else 3.) / max(10, high - low)
+        gray = (gray - (low + high) / 2) * (2.2 if soft else 4.) / max(10, high - low)
         pixels = np.clip(gray, -1, 1).astype(np.float32)
         batch = np.repeat(pixels[None, None], 3, axis=1)
         scores = self.reader.run(None, {"x": batch})[0][0]
@@ -132,18 +148,38 @@ class OpenThaiEngine:
         thai = False
         for box in sorted(self._boxes(image), key=lambda b: b[1])[:120]:
             x, y, right, bottom = box
-            for retry in (False, True):
-                text, confidence = self._read(image, box, retry)
-                if _THAI.search(text) and _STACK.fullmatch(text):
+            pending = tier_base = None
+            mode = "wide"
+            for _ in range(2):
+                text, confidence = self._read(image, box, mode)
+                has_thai = bool(_THAI.search(text))
+                if has_thai and _STACK.fullmatch(text):
                     thai = True
+                word = OcrWord(text, x, y, right - x, bottom - y)
+                if confidence >= .90 and match_special(text):
+                    # Reward categories can have no quantity or market entry.
+                    thai |= has_thai
+                    pending = OcrLine(text, (word,))
+                    break
                 parsed = self.names.parse(text) if confidence >= .90 else None
                 if parsed:
                     qty, english = parsed
-                    word = OcrWord(text, x, y, right - x, bottom - y)
-                    lines.append(OcrLine(f"{qty}x {english}", (word,), exact_key=normalize(english)))
+                    # Do not drop a visible tier and quote the base orb on retry.
+                    if tier_base is None or self.names.tier_base(text) == tier_base:
+                        pending = OcrLine(f"{qty}x {english}", (word,), exact_key=normalize(english))
                     break
-                if not (_THAI.search(text) or re.search(r"[xX×]", text[:5])):
+                tier_base = self.names.tier_base(text) if confidence >= .90 else None
+                if tier_base:
+                    pending = OcrLine(text, (word,), hint="ระดับไม่ชัด")
+                missing = _MISSING_COUNT.fullmatch(text)
+                # Reframe a missing digit instead of assuming that x means 1x.
+                mode = "tight" if missing else "soft"
+                if has_thai and missing and _key(missing[1]) in self.names.names:
+                    thai = True
+                if not (has_thai or re.search(r"[xX×]", text[:5])):
                     break
+            if pending is not None:
+                lines.append(pending)
         # Keep existing English coverage (rumours, names without counts, etc.).
         if not thai:
             if self.windows is None:

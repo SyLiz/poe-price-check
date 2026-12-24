@@ -26,6 +26,7 @@ class OcrLine:
     text: str
     words: tuple[OcrWord, ...]
     exact_key: str | None = None  # translated labels must never fall back to a similar item
+    hint: str | None = None  # unpriced row, e.g. a partly obscured tier
 
     @property
     def bbox(self) -> tuple[float, float, float, float]:

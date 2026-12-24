@@ -19,6 +19,7 @@ from .leagues import DEFAULT_LEAGUE
 from .matcher import MatchResult
 from .ocr.base import OcrEngine, OcrLine, OcrResult
 from .repository import PriceRepository
+from .specials import Special, match_special
 
 # จำนวนนำหน้าชื่อ เช่น "5x Chaos Orb" -> แยกออกเป็น multiplier. ในเกมเป็นรูป "Nx" เสมอ จึงบังคับ
 # ให้มี x ("3 Greater Vision Rune" ไม่นับ — เลขโดด ๆ อาจเป็นของที่อื่นบนจอที่ OCR อ่านติดมา).
@@ -49,6 +50,7 @@ class ScanRow:
     line: OcrLine
     quantity: int
     result: MatchResult
+    special: Special | None = None
 
     @property
     def matched(self) -> bool:
@@ -80,12 +82,15 @@ def scan_lines(repo: PriceRepository, ocr: OcrResult) -> list[ScanRow]:
     rows: list[ScanRow] = []
     for line in ocr.lines:
         qty, name = parse_quantity(line.text)
-        if line.exact_key is not None:
+        special = match_special(line.text)
+        if special or line.hint:
+            result = MatchResult(None, None)
+        elif line.exact_key is not None:
             entry = repo.snapshot.prices.get(line.exact_key)
             result = MatchResult(line.exact_key, entry, exact=entry is not None, method="thai")
         else:
             result = repo.match(name)
-        rows.append(ScanRow(line=line, quantity=qty, result=result))
+        rows.append(ScanRow(line=line, quantity=qty, result=result, special=special))
     return rows
 
 

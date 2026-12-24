@@ -17,8 +17,11 @@ _SPECIALS ก็พอ. จับด้วย "คำสำคัญ" ที่ 
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass
 
+from .matcher import levenshtein
 from .normalizer import normalize
 
 
@@ -31,18 +34,28 @@ class Special:
 
 # (คำสำคัญที่ normalize แล้ว, Special) — เจอเป็น substring ในบรรทัด OCR ก็ถือว่าตรง.
 # เรียงจาก "เจาะจงกว่า" ไป "กว้างกว่า" เพราะ match_special คืนตัวแรกที่เจอ.
+_BELT = Special(icon="mageblood", text="Mageblood", color="#ff9d5c")
 _SPECIALS: tuple[tuple[str, Special], ...] = (
     ("random currency", Special(icon="mirror", text="5x", color="#7fe3ff")),
-    ("rare unique item", Special(icon="mageblood", text="Mageblood", color="#ff9d5c")),
-    ("unique belt", Special(icon="mageblood", text="Mageblood", color="#ff9d5c")),
-    ("unique jewellery", Special(icon="mageblood", text="Mageblood", color="#ff9d5c")),
-    ("unique jewelry", Special(icon="mageblood", text="Mageblood", color="#ff9d5c")),
+    ("rare unique item", _BELT),
+    ("unique belt", _BELT),
+    ("unique jewellery", _BELT),
+    ("unique jewelry", _BELT),
 )
+_RARE_UNIQUE_TH = "ไอเทมยูนิคที่พบได้ยาก"
 
 
 def match_special(raw_text: str) -> Special | None:
     """คืน Special ถ้าบรรทัดนี้ตรงกับของพิเศษ; ไม่ตรง = None.
     จับด้วย substring บนข้อความที่ normalize แล้ว จึงทน OCR เพี้ยนเล็กน้อยได้."""
+    # Keep Thai combining marks. Allow one OCR error only on the long, non-priced label.
+    if re.search("[ก-๛]", raw_text):
+        label = "".join(unicodedata.normalize("NFC", raw_text).split())
+        label = re.sub(r"^[1-9][0-9]{0,2}[xX×]", "", label)
+        if label in ("เข็มขัดยูนิค", "เครื่องประดับยูนิค"):
+            return _BELT
+        if abs(len(label) - len(_RARE_UNIQUE_TH)) <= 1 and levenshtein(label, _RARE_UNIQUE_TH, 1) <= 1:
+            return _BELT
     norm = normalize(raw_text)
     for needle, special in _SPECIALS:
         if needle in norm:
