@@ -3,7 +3,7 @@
 
 ตัวอย่างที่ตั้งไว้:
   - "5x Random Currency"  -> ไอคอน Mirror (กระจก) + "5x"   (ของแรร์สุด ๆ แบบปั่น ๆ)
-  - "Rare Unique Item" / "Unique Belt" / "Unique Jewellery" -> ไอคอน Mageblood
+  - "Rare Unique Item" / "Unique Belt" -> ไอคอน Mageblood
 
 เหตุที่แยกเป็นโมดูลเดี่ยว: อยากเพิ่ม/แก้ง่าย ๆ ในแพตช์ถัด ๆ ไป — แค่เติม entry ใน
 _SPECIALS ก็พอ. จับด้วย "คำสำคัญ" ที่ normalize แล้ว (ทน OCR เพี้ยน) แบบ substring
@@ -39,8 +39,6 @@ _SPECIALS: tuple[tuple[str, Special], ...] = (
     ("random currency", Special(icon="mirror", text="5x", color="#7fe3ff")),
     ("rare unique item", _BELT),
     ("unique belt", _BELT),
-    ("unique jewellery", _BELT),
-    ("unique jewelry", _BELT),
 )
 _RARE_UNIQUE_TH = "ไอเทมยูนิคที่พบได้ยาก"
 
@@ -52,7 +50,7 @@ def match_special(raw_text: str) -> Special | None:
     if re.search("[ก-๛]", raw_text):
         label = "".join(unicodedata.normalize("NFC", raw_text).split())
         label = re.sub(r"^[1-9][0-9]{0,2}[xX×]", "", label)
-        if label in ("เข็มขัดยูนิค", "เครื่องประดับยูนิค"):
+        if label == "เข็มขัดยูนิค":
             return _BELT
         if abs(len(label) - len(_RARE_UNIQUE_TH)) <= 1 and levenshtein(label, _RARE_UNIQUE_TH, 1) <= 1:
             return _BELT

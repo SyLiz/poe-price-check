@@ -16,7 +16,7 @@ class TestSpecials(unittest.TestCase):
         self.assertEqual(s.icon, "mirror")
 
     def test_unique_variants_to_mageblood(self):
-        for name in ("Rare Unique Item", "Unique Belt", "Unique Jewellery", "Unique Jewelry"):
+        for name in ("Rare Unique Item", "Unique Belt"):
             with self.subTest(name=name):
                 s = match_special(name)
                 self.assertIsNotNone(s)
@@ -28,11 +28,17 @@ class TestSpecials(unittest.TestCase):
 
     def test_thai_rare_unique_uses_english_belt(self):
         for label in ("ไอเทมยูนิคที่พบได้ยาก", "ไอเทม ยูนิค ที่พบได้ยาก", "ไอเทมยูนิคทีพบได้ยาก",
-                      "1x เข็มขัดยูนิค", "เครื่องประดับยูนิค"):
+                      "1x เข็มขัดยูนิค"):
             with self.subTest(label=label):
                 self.assertEqual(match_special(label), match_special("Rare Unique Item"))
         for label in ("ไอเทมยูนิค", "ไอเทมยูนิคที่พบได้ง่าย", "1x โลหะหลากสี"):
             self.assertIsNone(match_special(label))
+
+    def test_jewellery_has_no_special_icon(self):
+        for label in ("Unique Jewellery", "Unique Jewelry", "เครื่องประดับยูนิค",
+                      "1x เครื่องประดับยูนิค", "1x Greater Jeweller’s Orb"):
+            with self.subTest(label=label):
+                self.assertIsNone(match_special(label))
 
     def test_normal_item_is_none(self):
         self.assertIsNone(match_special("Chaos Orb"))
