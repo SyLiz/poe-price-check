@@ -2,9 +2,12 @@
 
 import json
 import os
+import queue
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+
+from poe_price import hotkeys
 
 from poe_price.app import App
 from poe_price.config import AppConfig
@@ -59,6 +62,8 @@ def make_app(auto_hide):
     app.config = AppConfig(auto_hide=auto_hide)
     app.config.save = lambda *a: None
     app.overlay = FakeOverlay()
+    app._running, app._settings_event = True, None
+    app.queue = queue.Queue()
     app._status = lambda text: None
     app._popup = app._icon_rows = app._last_rows = app._hide_timer = None
     app._showing = app._busy = False
@@ -69,11 +74,10 @@ ROWS = [IconRow(100, 100, 52, 52, ("divine orb",), (PriceEntry(1, 300, 30),), 0.
 
 
 class AutoHideTests(unittest.TestCase):
-    def test_click_clears_rows_icons_and_clipboard_before_timeout(self):
+    def test_movement_clears_rows_icons_and_clipboard_before_timeout(self):
         for mode in ("show", "show_icons", "popup"):
             with self.subTest(mode=mode):
                 app = make_app(30)
-                app._tray = Mock()
                 app.repo = Mock(league_epoch=0)
                 app._icon_timer = None
                 if mode == "popup":
@@ -82,9 +86,10 @@ class AutoHideTests(unittest.TestCase):
                 else:
                     app._handle(mode, (0, [] if mode == "show" else (1, ROWS)))
                 self.assertTrue(app._showing)
-                app._tray.watch_clicks.assert_called_with(True)
-                app._handle("dismiss", None)
-                app._tray.watch_clicks.assert_called_with(False)
+                with patch("poe_price.app.movement_pressed", return_value=True) as pressed:
+                    app._poll()
+                    app._poll()
+                    pressed.assert_called_once()
                 self.assertFalse(app._showing)
                 self.assertFalse(app.overlay.items)
                 self.assertIsNone(app._hide_timer)
@@ -92,26 +97,55 @@ class AutoHideTests(unittest.TestCase):
                 self.assertIsNone(app._icon_rows)
                 self.assertIsNone(app._last_rows)
 
-    def test_click_without_timeout_and_opt_out(self):
+    def test_movement_without_timeout_and_opt_out(self):
         app = make_app(0)
-        app._tray = Mock()
-        app._show_icons(1, ROWS)
-        app._tray.watch_clicks.assert_called_with(True)
-        app._handle("dismiss", None)
-        self.assertFalse(app.overlay.items)
-        app.config.hide_on_click = False
-        app._show_icons(1, ROWS)
-        app._tray.watch_clicks.assert_called_with(False)
-        self.assertTrue(app.overlay.items)
+        with patch("poe_price.app.movement_pressed", return_value=True) as pressed:
+            app._poll()
+            pressed.assert_not_called()
+            app._show_icons(1, ROWS)
+            app._poll()
+            self.assertFalse(app.overlay.items)
+            app.config.hide_on_wasd = False
+            app._show_icons(1, ROWS)
+            app._poll()
+            pressed.assert_called_once()
+            self.assertTrue(app.overlay.items)
 
-    def test_click_during_scan_drops_late_results_then_allows_next_scan(self):
+    def test_only_wasd_while_game_in_front(self):
+        with patch("poe_price.capture.game_in_foreground", return_value=False) as foreground, \
+                patch.object(hotkeys, "_key_state") as state:
+            self.assertFalse(hotkeys.movement_pressed())
+            state.assert_not_called()
+            foreground.return_value = True
+            state.return_value = 1  # low bit alone is a stale key press
+            self.assertFalse(hotkeys.movement_pressed())
+            self.assertEqual([call.args[0] for call in state.call_args_list], list(map(ord, "WASD")))
+            for key in "WASD":
+                state.side_effect = lambda vk: -32768 if vk == ord(key) else 0
+                self.assertTrue(hotkeys.movement_pressed())
+
+    def test_click_does_not_cancel_scan(self):
+        app = make_app(0)
+        app._busy = True
+        app._icon_timer = None
+        app.repo = Mock(league_epoch=0)
+        with patch("poe_price.capture.game_in_foreground", return_value=True), \
+                patch.object(hotkeys, "_key_state", side_effect=lambda vk: -32768 if vk in (1, 2) else 0):
+            app._poll()
+            app.queue.put(("show_icons", (0, (1, ROWS))))
+            app._poll()
+            self.assertTrue(app.overlay.items)
+            self.assertTrue(app._showing)
+
+    def test_movement_during_scan_drops_late_results_then_allows_next_scan(self):
         for action in ("show", "show_icons", "scan_failed"):
             app = make_app(0)
             app._icon_timer = None
             app.repo = Mock(league_epoch=0)
             app._busy = True
             app._status = Mock()
-            app._handle("dismiss", None)
+            with patch("poe_price.app.movement_pressed", return_value=True):
+                app._poll()
             app._handle("scan_progress", "loading")
             app._handle(action, (0, (1, ROWS)))
             self.assertFalse(app._busy)
@@ -188,9 +222,11 @@ class AutoHideConfigTests(unittest.TestCase):
     def test_old_config_gets_default(self):
         self.assertEqual(self.load({"currency": "divine"}).auto_hide, 30)
 
-    def test_click_defaults_on_and_respects_saved_choice(self):
-        self.assertTrue(self.load({}).hide_on_click)
-        self.assertFalse(self.load({"hide_on_click": False}).hide_on_click)
+    def test_movement_defaults_on_and_respects_saved_choice(self):
+        self.assertTrue(self.load({}).hide_on_wasd)
+        self.assertFalse(self.load({"hide_on_click": False}).hide_on_wasd)
+        self.assertFalse(self.load({"hide_on_wasd": False}).hide_on_wasd)
+        self.assertTrue(self.load({"hide_on_wasd": True, "hide_on_click": False}).hide_on_wasd)
 
     def test_saved_value_is_kept(self):
         self.assertEqual(self.load({"auto_hide": 0}).auto_hide, 0)

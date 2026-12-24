@@ -23,7 +23,7 @@ import time
 from dataclasses import replace
 
 from .config import AppConfig
-from .hotkeys import MOD_ALT, MOD_CONTROL, HotkeyListener, key_name_to_vk
+from .hotkeys import MOD_ALT, MOD_CONTROL, HotkeyListener, key_name_to_vk, movement_pressed
 from .overlay import Overlay, OverlayItem
 
 # id ปุ่มลัด
@@ -206,7 +206,8 @@ class App:
     # ---- queue pump (รันบน Tk thread) -------------------------------------
 
     def _poll(self) -> None:
-        """อ่าน queue ถี่ขึ้นเฉพาะตอนรอคลิกซ่อนราคา. พังแล้วต้องไม่หยุดวน — ปุ่มลัดทุกปุ่มรวมถึง Ctrl+Alt+Q เข้าทางนี้."""
+        """ตรวจ WASD ระหว่างสแกนหรือแสดงราคา. พังแล้วต้องไม่หยุดวน — ปุ่มลัดทุกปุ่มรวมถึง Ctrl+Alt+Q เข้าทางนี้."""
+        delay = 50
         try:
             while self._running:
                 try:
@@ -217,13 +218,18 @@ class App:
                     self._handle(action, payload)
                 except Exception as exc:
                     print(f"[poll] {action}: {exc!r}")
+            if self._running and self.config.hide_on_wasd and (
+                    self._showing or (self._busy and not self._discard_scan)):
+                if movement_pressed():
+                    self._handle("dismiss", None)
+                else:
+                    delay = 12
             if self._running and _settings_requested(self._settings_event):
                 self._open_settings()
         except Exception as exc:
             print(f"[poll] {exc!r}")
         finally:
             if self._running:
-                delay = 12 if self._tray and self._tray.watching else 50
                 self.overlay.root.after(delay, self._poll)
 
     def _handle(self, action: str, payload) -> None:
@@ -251,12 +257,10 @@ class App:
                 self._discard_scan = False
                 return
             if action == "scan_failed":
-                self._watch_clicks(self._showing)
                 self._status(payload)
                 return
             epoch, payload = payload
             if epoch != self.repo.league_epoch:
-                self._watch_clicks(self._showing)
                 return
         if action == "toggle":
             self._toggle()
@@ -313,7 +317,6 @@ class App:
         if self._busy:
             return
         self._busy = True
-        self._watch_clicks(True)
         self._status("กำลังอ่าน…")
         threading.Thread(target=self._scan_once, args=(self.repo.league_epoch,), daemon=True).start()
 
@@ -328,7 +331,6 @@ class App:
             self._status(f"ซ่อนแล้ว ({self.config.currency}) — {self.config.icon_key} จำรูปใหม่")
             return
         self._busy = True
-        self._watch_clicks(True)
         self._status("กำลังจำรูป…")
         # รอให้จอวาดใหม่โดยไม่มีป้ายเดิมก่อนค่อยจับภาพ
         epoch = self.repo.league_epoch
@@ -348,14 +350,9 @@ class App:
         else:
             self._icon_store = None
 
-    def _watch_clicks(self, enabled: bool) -> None:
-        if self._tray:
-            self._tray.watch_clicks(enabled and self.config.hide_on_click)
-
     def _hide_all(self) -> None:
         """ล้างป้ายทุกแบบออกจากจอ + ยกเลิกตัวจับเวลา."""
         self._cancel_hide()
-        self._watch_clicks(False)
         self.overlay.clear()
         self._last_rows = None
         self._showing = False
@@ -370,15 +367,14 @@ class App:
     def _hide_after(self, seconds: int) -> None:
         """ซ่อนเองเมื่อครบเวลา (0 = ไม่ซ่อน). วาดใหม่ทุกครั้ง (เช่น F6 สลับหน่วย) = เริ่มนับใหม่."""
         self._cancel_hide()
-        self._watch_clicks(True)
         if seconds > 0:
             self._hide_timer = self.overlay.root.after(seconds * 1000, self._hide_all)
 
     def _hide_hint(self) -> str:
         """ข้อความต่อท้ายปุ่มซ่อนในบรรทัดสถานะ."""
-        click = " · คลิกเพื่อซ่อน" if self.config.hide_on_click else ""
+        movement = " · WASD ซ่อน" if self.config.hide_on_wasd else ""
         timer = f" (หายเองใน {self.config.auto_hide} วิ)" if self.config.auto_hide > 0 else ""
-        return click + timer
+        return movement + timer
 
     def _cycle_currency(self) -> None:
         cur = self.config.currency if self.config.currency in _CURRENCIES else "divine"
@@ -439,7 +435,7 @@ class App:
         c.settings_key = new["settings_key"]
         c.window_alpha = new["window_alpha"]
         c.auto_hide = new["auto_hide"]
-        c.hide_on_click = new["hide_on_click"]
+        c.hide_on_wasd = new["hide_on_wasd"]
         c.thai_ocr = new["thai_ocr"]
         c.floating_button = new["floating_button"]
         self._configure_button()
@@ -660,7 +656,7 @@ class App:
             library = store.load(index, lambda done, total: self.queue.put(
                 ("scan_progress", f"กำลังโหลดรูปไอคอน {done}/{total} (โหลดครั้งแรกครั้งเดียว)…")))
             if self._discard_scan:
-                # A click during the initial icon download cancels this capture.
+                # Dismissal during the initial icon download cancels this capture.
                 self.queue.put(("show_icons", (epoch, (0, []))))
                 return
             if len(library) == 0:
@@ -677,7 +673,6 @@ class App:
 
     def _show_icons(self, grids: int, rows) -> None:
         if not rows:
-            self._watch_clicks(self._showing)
             self._status("ไม่เจอตารางช่องของ — เปิดหน้าต่าง Ritual / กระเป๋า / stash แล้วกดใหม่" if not grids
                          else "จำของในช่องไม่ได้เลย — เลื่อนเมาส์ออกจากไอเทมแล้วกดใหม่ หรือใช้ Ctrl+C")
             return

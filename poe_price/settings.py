@@ -81,7 +81,7 @@ def open_help(parent: tk.Misc, config: AppConfig) -> tk.Toplevel:
     add(f"•  เลื่อนหน้า/เปลี่ยนของ แล้วกด {config.toggle_key} ใหม่ เพื่ออ่านอีกรอบ")
     add("•  6 (2 each) คือราคารวมประมาณ 6 จาก 3 ชิ้น ชิ้นละ 2 สีเขียวคือยอดรวมสูงสุด")
     add("•  ปุ่มลอย Divine Orb คลิกซ้ายอ่านชื่อ คลิกขวาจำรูป ลากเพื่อย้ายตำแหน่ง")
-    add("•  คลิกเมาส์เพื่อซ่อนราคาได้ เปิดหรือปิดได้ในแท็บราคาและหน้าจอ")
+    add("•  กด W, A, S หรือ D ในเกมเพื่อซ่อนราคา เปิดหรือปิดได้ในแท็บราคาและหน้าจอ")
     add("•  คลิกไอคอน Divine Orb ข้างนาฬิกาเพื่อตั้งค่า คลิกขวาเพื่อเปิดเมนู")
     add("•  ถ้าปุ่มชนกับเกม เปลี่ยนได้ในแท็บปุ่มลัด")
     add("•  ลีกจบเมื่อไหร่ โปรแกรมเปลี่ยนเป็นลีกใหม่ให้เอง (HC ไป HC)")
@@ -175,8 +175,8 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     alpha = tk.DoubleVar(win, config.window_alpha)
     ttk.Label(general, text="ความทึบของป้าย").grid(row=4, column=0, sticky="w", pady=8)
     ttk.Scale(general, from_=60, to=255, variable=alpha).grid(row=4, column=1, sticky="ew")
-    click = tk.BooleanVar(win, config.hide_on_click)
-    ttk.Checkbutton(general, text="ซ่อนป้ายราคาทันทีเมื่อคลิกเมาส์", variable=click).grid(
+    movement = tk.BooleanVar(win, config.hide_on_wasd)
+    ttk.Checkbutton(general, text="ซ่อนราคาเมื่อกด W, A, S หรือ D ในเกม", variable=movement).grid(
         row=5, column=0, columnspan=2, sticky="w", pady=6)
     floating = tk.BooleanVar(win, config.floating_button)
     ttk.Checkbutton(general, text="แสดงปุ่มลอย  ·  คลิกซ้ายอ่านชื่อ  คลิกขวาจำรูป",
@@ -235,7 +235,7 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
             return
         result = dict(chosen, league=league.get().strip() or config.league,
                       currency=currency.get(), window_alpha=round(alpha.get()),
-                      auto_hide=times[hide.get()], hide_on_click=click.get(),
+                      auto_hide=times[hide.get()], hide_on_wasd=movement.get(),
                       thai_ocr=thai.get(), floating_button=floating.get(), refresh_minutes=int(refresh.get()),
                       clipboard_mode=clip.get(), trade_enabled=clip.get() and trade.get())
         win.destroy()

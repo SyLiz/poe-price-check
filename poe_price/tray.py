@@ -1,8 +1,4 @@
-"""Windows notification icon and non-blocking mouse button notifications.
-
-A hidden top-level window shares Tk's thread/message pump. Its callback only queues
-actions. Raw Input is registered for the mouse only while dismissal is armed.
-"""
+"""Windows tray icon and menu on the Tk thread."""
 
 from __future__ import annotations
 
@@ -15,8 +11,6 @@ from .win32 import (_bind, _create, _cursor, _default, _destroy, _instance, _reg
 
 _shell = c.WinDLL("shell32", use_last_error=True)
 _TRAY = 0x8001  # WM_APP + 1
-_WM_INPUT = 0x00FF
-_MOUSE_DOWN = 0x0001 | 0x0004 | 0x0010 | 0x0040 | 0x0100  # L/R/middle/X1/X2
 _CLASS_NAME = "SyLiz.PoePriceCheck.Tray"
 _MENU = {1: ("ตั้งค่า", "settings"), 2: ("อัปเดตราคา", "refresh"),
          3: ("ซ่อนราคา", "dismiss"), 4: ("ปิดโปรแกรม", "quit")}
@@ -32,20 +26,6 @@ class _NotifyIcon(c.Structure):
     ]
 
 
-class _Device(c.Structure):
-    _fields_ = [("page", w.USHORT), ("usage", w.USHORT), ("flags", w.DWORD), ("hwnd", w.HWND)]
-
-
-class _Header(c.Structure):
-    _fields_ = [("kind", w.DWORD), ("size", w.DWORD), ("device", w.HANDLE), ("param", w.WPARAM)]
-
-
-class _MouseInput(c.Structure):
-    # RAWMOUSE's button union is DWORD aligned. Ignore all movement data.
-    _fields_ = [("header", _Header), ("flags", w.USHORT), ("buttons", w.DWORD),
-                ("unused", w.DWORD * 4)]
-
-
 _message = _bind(_user, "RegisterWindowMessageW", w.UINT, w.LPCWSTR)
 _notify = _bind(_shell, "Shell_NotifyIconW", w.BOOL, w.DWORD, c.POINTER(_NotifyIcon))
 _make_icon = _bind(_user, "CreateIconFromResourceEx", w.HICON, c.c_void_p, w.DWORD,
@@ -58,23 +38,12 @@ _track = _bind(_user, "TrackPopupMenu", w.UINT, w.HMENU, w.UINT, c.c_int, c.c_in
 _destroy_menu = _bind(_user, "DestroyMenu", w.BOOL, w.HMENU)
 _foreground = _bind(_user, "SetForegroundWindow", w.BOOL, w.HWND)
 _post = _bind(_user, "PostMessageW", w.BOOL, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
-_devices = _bind(_user, "RegisterRawInputDevices", w.BOOL, c.POINTER(_Device), w.UINT, w.UINT)
-_read = _bind(_user, "GetRawInputData", w.UINT, w.HANDLE, w.UINT, c.c_void_p,
-              c.POINTER(w.UINT), w.UINT)
-
-
-def _button_down(handle: int) -> bool:
-    data = _MouseInput()
-    size = w.UINT(c.sizeof(data))
-    count = _read(handle, 0x10000003, c.byref(data), c.byref(size), c.sizeof(_Header))
-    return count == c.sizeof(data) and data.header.kind == 0 and bool(data.buttons & _MOUSE_DOWN)
 
 
 class Tray:
     def __init__(self, dispatch):
         self.dispatch = dispatch
         self.button = None
-        self.watching = False
         self.hwnd = self.icon = None
         self._restart = _message("TaskbarCreated")
         self._callback = _WNDPROC(self._window_proc)  # keep alive until DestroyWindow
@@ -102,16 +71,6 @@ class Tray:
     def _add(self):
         if not _notify(0, c.byref(self.data)):  # NIM_ADD
             print("[tray] Windows could not add the notification icon")
-
-    def watch_clicks(self, enable: bool):
-        if enable == self.watching:
-            return
-        # Generic Desktop / Mouse. INPUTSINK observes without blocking normal clicks.
-        device = _Device(1, 2, 0x100 if enable else 1, self.hwnd if enable else None)
-        if _devices(c.byref(device), 1, c.sizeof(device)):
-            self.watching = enable
-        else:
-            print(f"[tray] mouse registration error {c.get_last_error()}")
 
     def _menu(self):
         pos = w.POINT()
@@ -143,16 +102,11 @@ class Tray:
         if self._restart and msg == self._restart and self.icon:
             self._add()
             return 0
-        if msg == _WM_INPUT and self.watching and _button_down(lp):
-            if not self.button or not self.button.pointer_over():
-                self.watch_clicks(False)
-                self.dispatch("dismiss")
         return _default(hwnd, msg, wp, lp)
 
     def close(self):
         if not self._callback:
             return
-        self.watch_clicks(False)
         if self.button:
             self.button.close()
             self.button = None

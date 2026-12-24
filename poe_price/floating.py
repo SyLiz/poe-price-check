@@ -43,7 +43,6 @@ _invalidate = _bind(_user, "InvalidateRect", w.BOOL, w.HWND, c.c_void_p, w.BOOL)
 _set_timer = _bind(_user, "SetTimer", w.WPARAM, w.HWND, w.WPARAM, w.UINT, c.c_void_p)
 _stop_timer = _bind(_user, "KillTimer", w.BOOL, w.HWND, w.WPARAM)
 _down = _bind(_user, "GetAsyncKeyState", w.SHORT, c.c_int)
-_at_point = _bind(_user, "WindowFromPoint", w.HWND, w.POINT)
 
 
 def _clamp(x, y, work):
@@ -90,10 +89,6 @@ class FloatingButton:
         self.position = position
         # HWND_TOPMOST, SWP_SHOWWINDOW | SWP_NOACTIVATE
         _position(self.hwnd, -1, *position, _SIZE, _SIZE, 0x50)
-
-    def pointer_over(self):
-        point = w.POINT()
-        return self.press is not None or (_cursor(c.byref(point)) and _at_point(point) == self.hwnd)
 
     def _paint(self, hwnd):
         paint = _Paint()

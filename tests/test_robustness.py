@@ -60,6 +60,7 @@ def make_app() -> App:
     app = App.__new__(App)  # ข้าม __init__ (เปิด Tk + repository จริง)
     app.config = AppConfig()
     app.overlay = mock.Mock()
+    app._busy = False
     app.queue = queue.Queue()
     app._running, app._settings_event = True, None
     app._popup = app._icon_rows = app._last_rows = None

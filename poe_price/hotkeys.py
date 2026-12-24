@@ -1,8 +1,5 @@
 """Global hotkeys ผ่าน RegisterHotKey (ctypes ล้วน) — ทำงานแม้โฟกัสอยู่ที่เกม.
 
-ปลอดภัย/โปร่งใส: ใช้ RegisterHotKey ของ Windows ตามปกติ (ไม่ใช่ keyboard hook
-ระดับล่างที่ดักทุกปุ่ม) จึงเห็นเฉพาะปุ่มที่ลงทะเบียนไว้เท่านั้น ไม่แอบอ่านคีย์อื่น.
-
 หมายเหตุ: RegisterHotKey จะ "กิน" ปุ่มที่ลงทะเบียน (เกมจะไม่ได้รับ) — เลยควรเลือก
 ปุ่มที่ไม่ชนกับ keybind ในเกม. ค่าเริ่มต้น F2 (แสดง/ซ่อน) และ F6 (สลับหน่วยเงิน).
 """
@@ -47,6 +44,19 @@ _user32.UnregisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int]
 _user32.GetMessageW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT, wintypes.UINT]
 _user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 _kernel32 = ctypes.windll.kernel32
+
+
+_MOVEMENT_KEYS = tuple(map(ord, "WASD"))
+_key_state = _user32.GetAsyncKeyState
+_key_state.argtypes = [ctypes.c_int]
+_key_state.restype = wintypes.SHORT
+
+
+def movement_pressed() -> bool:
+    """Check only current WASD state in PoE. RegisterHotKey would swallow movement."""
+    from .capture import game_in_foreground
+
+    return game_in_foreground() and any(_key_state(key) & 0x8000 for key in _MOVEMENT_KEYS)
 
 
 class HotkeyListener(threading.Thread):

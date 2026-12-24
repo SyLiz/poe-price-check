@@ -47,7 +47,7 @@ class AppConfig:
     thai_ocr: bool = False
     floating_button: bool = True
     button_position: tuple[int, int] | None = None
-    hide_on_click: bool = True          # ซ่อนป้ายทันทีที่คลิก โดยเกมยังรับคลิกตามปกติ
+    hide_on_wasd: bool = True           # ซ่อนเมื่อกดปุ่มเดินในเกม
     refresh_minutes: int = 10           # ดึงราคาใหม่ทุกกี่นาที (5-10)
     # โหมด Ctrl+C: ผู้เล่นกด Ctrl+C บนไอเทมเอง -> ขึ้นราคาข้างเมาส์ (อ่าน clipboard อย่างเดียว)
     clipboard_mode: bool = False
@@ -79,6 +79,9 @@ class AppConfig:
         if not isinstance(data, dict):
             return cls()
         default = cls()
+        # Keep the previous opt-out when upgrading from mouse dismissal.
+        if "hide_on_wasd" not in data and data.get("hide_on_click") is False:
+            data["hide_on_wasd"] = False
 
         def text(name: str) -> str:
             value = data.get(name)
@@ -117,7 +120,7 @@ class AppConfig:
             thai_ocr=flag("thai_ocr"),
             floating_button=flag("floating_button"),
             button_position=tuple(position) if position else None,
-            hide_on_click=flag("hide_on_click"),
+            hide_on_wasd=flag("hide_on_wasd"),
             refresh_minutes=min(max(number("refresh_minutes"), REFRESH_CHOICES[0]), REFRESH_CHOICES[-1]),
             clipboard_mode=flag("clipboard_mode"),
             trade_enabled=flag("trade_enabled"),

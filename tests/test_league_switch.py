@@ -16,6 +16,7 @@ def make_app(league):
     app.config = AppConfig(league=league)
     app.config.save = lambda *a: None
     app.repo = PriceRepository(league=league)
+    app._busy = False
     app.queue = queue.Queue()
     app.overlay = mock.Mock()
     app._status = lambda text: None
@@ -39,7 +40,8 @@ class LeagueSwitchTests(unittest.TestCase):
     def sync(self, app, league_index):
         with mock.patch.object(client, "fetch_league_index", lambda: league_index):
             switched_from = app._sync_leagues()
-        app._poll()
+        with mock.patch("poe_price.app.movement_pressed", return_value=False):
+            app._poll()
         return switched_from
 
     def test_ended_league_moves_to_the_current_one(self):
