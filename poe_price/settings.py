@@ -74,7 +74,7 @@ def open_help(parent: tk.Misc, config: AppConfig) -> tk.Toplevel:
     add("Ctrl + Alt + Q     ปิดโปรแกรม")
 
     add("ภาษาเกม", "h")
-    add("•  เปิด OpenThai ในแท็บราคาและหน้าจอ เพื่ออ่านชื่อไทยพร้อมจำนวนบนแผงแลกของ")
+    add("•  อ่านชื่อไทยและอังกฤษบนแผงแลกของอัตโนมัติ ใช้ปุ่มอ่านชื่อหรือคลิกปุ่มลอยได้เลย")
     add("•  ครั้งแรกโหลดโมเดลจาก Hugging Face และรายชื่อจาก GitHub แล้วเก็บไว้ในเครื่อง")
     add("•  ข้ามแถวที่อ่านไม่ชัดหรือไม่มีชื่อในตาราง เกมภาษาอังกฤษใช้ Windows OCR ได้ตามเดิม")
     add("เคล็ดลับ", "h")
@@ -181,10 +181,9 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     floating = tk.BooleanVar(win, config.floating_button)
     ttk.Checkbutton(general, text="แสดงปุ่มลอย  ·  คลิกซ้ายอ่านชื่อ  คลิกขวาจำรูป",
                     variable=floating).grid(row=6, column=0, columnspan=2, sticky="w", pady=4)
-    thai = tk.BooleanVar(win, config.thai_ocr)
-    ttk.Checkbutton(general, text="อ่านชื่อไทย + อังกฤษด้วย OpenThai (ทดลอง)",
-                    variable=thai).grid(row=7, column=0, columnspan=2, sticky="w", pady=4)
-    ttk.Label(general, text="สแกนครั้งแรกโหลดข้อมูลประมาณ 4 MB · อ่านภาพในเครื่อง",
+    languages = ("ไทย + อังกฤษ (อัตโนมัติ)", "อังกฤษเท่านั้น")
+    language = combo(general, 7, "ภาษาเกม", languages[0] if config.thai_ocr else languages[1], languages)
+    ttk.Label(general, text="โหมดอัตโนมัติโหลดข้อมูลครั้งแรกประมาณ 4 MB · อ่านภาพในเครื่อง",
               foreground="#495c70").grid(row=8, columnspan=2, sticky="w", padx=18)
     msg = ttk.Label(body, foreground="#a52719")
 
@@ -236,7 +235,8 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
         result = dict(chosen, league=league.get().strip() or config.league,
                       currency=currency.get(), window_alpha=round(alpha.get()),
                       auto_hide=times[hide.get()], hide_on_wasd=movement.get(),
-                      thai_ocr=thai.get(), floating_button=floating.get(), refresh_minutes=int(refresh.get()),
+                      thai_ocr=language.get() == languages[0], floating_button=floating.get(),
+                      refresh_minutes=int(refresh.get()),
                       clipboard_mode=clip.get(), trade_enabled=clip.get() and trade.get())
         win.destroy()
         on_save(result)

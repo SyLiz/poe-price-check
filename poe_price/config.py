@@ -44,7 +44,7 @@ class AppConfig:
     icon_key: str = "F3"                # จำรูปไอคอนในตาราง (Ritual / กระเป๋า / stash)
     settings_key: str = "F8"            # เปิดหน้าตั้งค่า (F8 ชนปุ่มถ่ายภาพหน้าจอของเกม -> ให้เปลี่ยนได้)
     auto_hide: int = 30                 # ราคาจาก F2/F3 หายเองกี่วินาที (0 = ค้างจนกดปุ่มซ้ำ)
-    thai_ocr: bool = False
+    thai_ocr: bool = True
     floating_button: bool = True
     button_position: tuple[int, int] | None = None
     hide_on_wasd: bool = True           # ซ่อนเมื่อกดปุ่มเดินในเกม
@@ -57,6 +57,9 @@ class AppConfig:
     def save(self, path: str | None = None) -> None:
         path = path or config_path()
         data = asdict(self)
+        # Before v0.3.5, an untouched checkbox also saved thai_ocr=false.
+        # Only an explicit English-only selection in the new UI opts out.
+        data["ocr_mode"] = "auto" if data.pop("thai_ocr") else "english"
         if self.region is not None:
             data["region"] = list(self.region)
         # เขียนไฟล์ชั่วคราวให้เสร็จก่อนค่อยสลับ — ถูกฆ่ากลางทาง ไฟล์เดิมต้องไม่ขาดครึ่ง
@@ -117,7 +120,7 @@ class AppConfig:
             icon_key=text("icon_key"),
             settings_key=text("settings_key"),
             auto_hide=max(0, number("auto_hide")),
-            thai_ocr=flag("thai_ocr"),
+            thai_ocr=data.get("ocr_mode") != "english",
             floating_button=flag("floating_button"),
             button_position=tuple(position) if position else None,
             hide_on_wasd=flag("hide_on_wasd"),

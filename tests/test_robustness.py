@@ -48,12 +48,63 @@ class ConfigTests(unittest.TestCase):
         cfg.save(self.path)
         self.assertEqual(AppConfig.load(self.path), cfg)
 
+    def test_bilingual_ocr_on_install_and_upgrade(self):
+        self.assertTrue(AppConfig.load(self.path).thai_ocr)
+        for legacy in ({}, {"thai_ocr": False}, {"thai_ocr": True}):
+            cfg = self.load(json.dumps(dict(legacy, toggle_key="F4", currency="chaos")).encode())
+            self.assertTrue(cfg.thai_ocr)
+            self.assertEqual((cfg.toggle_key, cfg.currency), ("F4", "chaos"))
+            self.assertFalse(cfg.clipboard_mode or cfg.trade_enabled)
+
+    def test_english_only_is_remembered_until_changed(self):
+        for enabled in (False, True):
+            AppConfig(thai_ocr=enabled).save(self.path)
+            self.assertEqual(AppConfig.load(self.path).thai_ocr, enabled)
+
     def test_interrupted_save_keeps_old_file(self):
         AppConfig(league="Standard").save(self.path)
         with mock.patch("poe_price.config.json.dump", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 AppConfig(league="Other").save(self.path)
         self.assertEqual(AppConfig.load(self.path).league, "Standard")
+
+
+class LanguageTests(unittest.TestCase):
+    @mock.patch("poe_price.capture.capture_game", return_value=(object(), 0, 0))
+    @mock.patch("poe_price.ocr.create_default_engine")
+    @mock.patch("poe_price.ocr.openthai.OpenThaiEngine")
+    def test_first_scan_retries_after_offline_start(self, thai, windows, capture):
+        from poe_price.ocr import OcrResult
+        app = make_app()
+        app._engine = None
+        app.repo = mock.Mock()
+        windows.return_value.recognize.return_value = OcrResult(())
+        thai.return_value.recognize.return_value = OcrResult(())
+        thai.side_effect = [RuntimeError("offline"), thai.return_value]
+        for enabled in (False, True, True):
+            app._scan_once(7)
+            self.assertEqual(app.queue.get_nowait(), ("show", (7, [])))
+            self.assertEqual(app._engine_thai, enabled)
+            self.assertEqual(app._thai_fallback, not enabled)
+            self.assertTrue(app.config.thai_ocr)
+        self.assertEqual(thai.call_count, 2)
+        windows.return_value.recognize.assert_called_once()
+        self.assertEqual(thai.return_value.recognize.call_count, 2)
+
+    @mock.patch("poe_price.capture.capture_game", return_value=(object(), 0, 0))
+    @mock.patch("poe_price.ocr.create_default_engine")
+    @mock.patch("poe_price.ocr.openthai.OpenThaiEngine")
+    def test_english_only_avoids_model_download(self, thai, windows, capture):
+        from poe_price.ocr import OcrResult
+        app = make_app()
+        app.config.thai_ocr = False
+        app._engine = None
+        app.repo = mock.Mock()
+        windows.return_value.recognize.return_value = OcrResult(())
+        app._scan_once(7)
+        self.assertEqual(app.queue.get_nowait(), ("show", (7, [])))
+        thai.assert_not_called()
+        windows.assert_called_once()
 
 
 def make_app() -> App:

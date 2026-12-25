@@ -1,4 +1,4 @@
-"""Fixed, verified resources for the optional offline Thai recognizer."""
+"""Fixed, verified resources for local Thai recognition."""
 
 import hashlib
 import os
@@ -57,7 +57,7 @@ def load_assets(progress=None) -> dict[str, bytes]:
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError("unexpected file digest")
         except (OSError, ValueError) as exc:
-            raise RuntimeError(f"โหลดหรือตรวจสอบ {name} ไม่สำเร็จ ลองอีกครั้งหรือปิด OpenThai ในตั้งค่า") from exc
+            raise RuntimeError(f"โหลดหรือตรวจสอบ {name} ไม่สำเร็จ ลองอีกครั้งหรือเลือกอังกฤษเท่านั้นในตั้งค่า") from exc
         with NamedTemporaryFile(dir=root, delete=False) as temp:
             try:
                 temp.write(data)

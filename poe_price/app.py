@@ -46,6 +46,7 @@ _ICON_KEEP_SECONDS = 180  # ไม่ได้กดจำรูปนานเ�
 class App:
     _tray = None
     _discard_scan = False
+    _thai_fallback = False
 
     def __init__(self, config: AppConfig) -> None:
         self.config = config
@@ -604,13 +605,22 @@ class App:
     def _scan_once(self, epoch: int) -> None:
         """สแกนหน้าต่างเกม "ครั้งเดียว" แล้วส่งผลกลับ Tk thread. ไม่วนลูป ไม่ล้างจอซ้ำ = ไม่กะพริบ."""
         thai = self.config.thai_ocr
+        self._thai_fallback = False
         if self._engine is None or self._engine_thai != thai:
             try:
+                from .ocr import create_default_engine
                 if thai:
-                    from .ocr.openthai import OpenThaiEngine
-                    self._engine = OpenThaiEngine(lambda msg: self.queue.put(("scan_progress", msg)))
+                    try:
+                        from .ocr.openthai import OpenThaiEngine
+                        self._engine = OpenThaiEngine(lambda msg: self.queue.put(("scan_progress", msg)))
+                    except Exception as exc:
+                        # Preserve English scans if the first model download fails.
+                        # Retry OpenThai on the next scan without changing the user's setting.
+                        print(f"[OpenThai] {exc}")
+                        self._engine = create_default_engine()
+                        thai = False
+                        self._thai_fallback = True
                 else:
-                    from .ocr import create_default_engine
                     self._engine = create_default_engine()
                 self._engine_thai = thai
             except Exception as exc:
@@ -721,6 +731,8 @@ class App:
             self.overlay.draw_rumour_panel([r for r, _ in rumours], right + 40, top)
         priced = sum(1 for r in self._last_rows if r.matched and r.result.entry.has_market_data)
         extra = f" · ข่าวลือ {len(rumours)}" if rumours else ""
+        if self._thai_fallback:
+            extra += " · โหลดภาษาไทยไม่ได้ ใช้อังกฤษชั่วคราว"
         self._status(f"เจอ {priced} ราคา ({self.config.currency}){extra} — {self.config.toggle_key} ซ่อน{self._hide_hint()} · "
                      f"{self.config.currency_key} หน่วยเงิน")
         self._hide_after(self.config.auto_hide)
