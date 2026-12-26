@@ -2,7 +2,7 @@
 
 ผูกทุกชิ้นเข้าด้วยกัน:
   - PriceRepository  : ดึง/รีเฟรชราคาเบื้องหลัง
-  - HotkeyListener   : F2 แสดง/ซ่อนราคา, F3 จำรูปในตาราง, F6 สลับหน่วยเงิน, F8 ตั้งค่า, Ctrl+Alt+Q ออก
+  - HotkeyListener   : F2 อ่านชื่อ, F3 จำรูปในตาราง, F6 สลับหน่วยเงิน, F8 ตั้งค่า, Ctrl+Alt+Q ออก
   - one-shot scan    : กด F2 = จับภาพ -> OCR -> จับคู่ราคา "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
   - จำรูป (icon_scan)  : กด F3 = จับภาพ -> จำไอคอนในช่อง Ritual/กระเป๋า/stash -> ราคาในแต่ละช่อง
   - Overlay (Tk)     : วาดราคาข้างขวาของแต่ละชิ้น
@@ -46,6 +46,8 @@ _ICON_KEEP_SECONDS = 180  # ไม่ได้กดจำรูปนานเ�
 class App:
     _tray = None
     _discard_scan = False
+    _pending_scan: tuple[str, int] | None = None
+    _scan_timer = None
     _thai_fallback = False
 
     def __init__(self, config: AppConfig) -> None:
@@ -150,7 +152,7 @@ class App:
         league = self.repo.league
         n = self.repo.item_count
         if n > 0:
-            text = (f"พร้อม! ได้ราคา {n} รายการ (ลีก {league}) — {c.toggle_key} แสดง/ซ่อน · "
+            text = (f"พร้อม! ได้ราคา {n} รายการ (ลีก {league}) — {c.toggle_key} อ่านชื่อ · "
                     f"{c.currency_key} หน่วยเงิน · {c.settings_key} ตั้งค่า")
         else:
             text = (f"ดึงราคาลีก {league} ไม่ได้ (เช็คเน็ต/ชื่อลีก) — จะลองใหม่ให้เอง "
@@ -220,7 +222,7 @@ class App:
                 except Exception as exc:
                     print(f"[poll] {action}: {exc!r}")
             if self._running and self.config.hide_on_wasd and (
-                    self._showing or (self._busy and not self._discard_scan)):
+                    self._showing or self._pending_scan or (self._busy and not self._discard_scan)):
                 if movement_pressed():
                     self._handle("dismiss", None)
                 else:
@@ -256,6 +258,8 @@ class App:
                 self._release_icons_later()
             if self._discard_scan:
                 self._discard_scan = False
+                if self._pending_scan:
+                    self._schedule_scan()
                 return
             if action == "scan_failed":
                 self._status(payload)
@@ -310,33 +314,34 @@ class App:
     # ---- actions -----------------------------------------------------------
 
     def _toggle(self) -> None:
-        # toggle one-shot: โชว์อยู่ -> ซ่อน. ไม่งั้น -> สแกนหน้าต่างเกม "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
-        if self._showing:
-            self._hide_all()
-            self._status(f"ซ่อนแล้ว ({self.config.currency}) — {self.config.toggle_key} แสดงราคา")
-            return
-        if self._busy:
-            return
-        self._busy = True
-        self._status("กำลังอ่าน…")
-        threading.Thread(target=self._scan_once, args=(self.repo.league_epoch,), daemon=True).start()
+        self._request_scan("text")
 
     def _toggle_icons(self) -> None:
-        """ปุ่มจำรูป: โชว์ผลจำรูปอยู่ -> ซ่อน. ไม่งั้นจำรูปใหม่หนึ่งครั้ง."""
-        if self._busy:
-            return
-        showing_icons = self._icon_rows is not None
-        # ล้างป้ายเดิมก่อนเสมอ ไม่งั้นป้ายของเราเองจะติดไปในภาพที่จับ
+        self._request_scan("icons")
+
+    def _request_scan(self, mode: str) -> None:
+        """ล้างป้ายทันที เก็บเฉพาะคำขอล่าสุด และไม่ใช้ OCR หรือคลังรูปพร้อมกันสองรอบ."""
         self._hide_all()
-        if showing_icons:
-            self._status(f"ซ่อนแล้ว ({self.config.currency}) — {self.config.icon_key} จำรูปใหม่")
+        self._pending_scan = (mode, self.repo.league_epoch)
+        if self._busy:
+            self._discard_scan = True
             return
+        self._schedule_scan()
+
+    def _schedule_scan(self) -> None:
+        # Let Windows repaint without old labels before either capture.
+        self._scan_timer = self.overlay.root.after(80, self._start_scan)
+
+    def _start_scan(self) -> None:
+        self._scan_timer = None
+        request, self._pending_scan = self._pending_scan, None
+        if not request or not self._running or request[1] != self.repo.league_epoch:
+            return
+        mode, epoch = request
         self._busy = True
-        self._status("กำลังจำรูป…")
-        # รอให้จอวาดใหม่โดยไม่มีป้ายเดิมก่อนค่อยจับภาพ
-        epoch = self.repo.league_epoch
-        self.overlay.root.after(80, lambda: threading.Thread(
-            target=self._icon_scan_once, args=(epoch,), daemon=True).start())
+        self._status("กำลังจำรูป…" if mode == "icons" else "กำลังอ่าน…")
+        worker = self._icon_scan_once if mode == "icons" else self._scan_once
+        threading.Thread(target=worker, args=(epoch,), daemon=True).start()
 
     def _release_icons_later(self) -> None:
         """นับเวลาทิ้งคลังไอคอนใหม่ทุกครั้งที่จำรูปเสร็จ."""
@@ -353,6 +358,10 @@ class App:
 
     def _hide_all(self) -> None:
         """ล้างป้ายทุกแบบออกจากจอ + ยกเลิกตัวจับเวลา."""
+        self._pending_scan = None
+        if self._scan_timer is not None:
+            self.overlay.root.after_cancel(self._scan_timer)
+            self._scan_timer = None
         self._cancel_hide()
         self.overlay.clear()
         self._last_rows = None
@@ -582,7 +591,7 @@ class App:
         self._showing = True
         self._last_rows = None
         self._icon_rows = None
-        self._status(f"Ctrl+C: {q.title} — {self.config.toggle_key} ซ่อน")
+        self._status(f"Ctrl+C: {q.title} — {self.config.toggle_key} อ่านชื่อใหม่")
         # ป้ายไม่ควรค้างบังจอตอนเล่น — ซ่อนเองเสมอ ไม่ขึ้นกับ auto_hide ของ F2/F3
         self._hide_after(_POPUP_SECONDS)
 
@@ -717,7 +726,7 @@ class App:
                                  unit=c.currency, color="#ececec"))
         self.overlay.render(items)
         hint = " · + = อาจแพงกว่านี้ กด Ctrl+C ดูตัวจริง" if unsure else ""
-        self._status(f"จำได้ {len(self._icon_rows)} ชิ้น (ราคาต่อชิ้น, {c.currency}){hint} — {c.icon_key} ซ่อน{self._hide_hint()} · "
+        self._status(f"จำได้ {len(self._icon_rows)} ชิ้น (ราคาต่อชิ้น, {c.currency}){hint} — {c.icon_key} สแกนใหม่{self._hide_hint()} · "
                      f"{c.currency_key} หน่วยเงิน")
         self._hide_after(c.auto_hide)
 
@@ -733,7 +742,7 @@ class App:
         extra = f" · ข่าวลือ {len(rumours)}" if rumours else ""
         if self._thai_fallback:
             extra += " · โหลดภาษาไทยไม่ได้ ใช้อังกฤษชั่วคราว"
-        self._status(f"เจอ {priced} ราคา ({self.config.currency}){extra} — {self.config.toggle_key} ซ่อน{self._hide_hint()} · "
+        self._status(f"เจอ {priced} ราคา ({self.config.currency}){extra} — {self.config.toggle_key} สแกนใหม่{self._hide_hint()} · "
                      f"{self.config.currency_key} หน่วยเงิน")
         self._hide_after(self.config.auto_hide)
 
@@ -999,7 +1008,7 @@ def main() -> int:
             config.league = args.league
 
         print(f"league={config.league}  (สแกนหน้าต่างเกม)")
-        print(f"เปิด overlay — {config.toggle_key} แสดง/ซ่อน · {config.currency_key} หน่วยเงิน · "
+        print(f"เปิด overlay — {config.toggle_key} อ่านชื่อ · {config.currency_key} หน่วยเงิน · "
               f"{config.settings_key} ตั้งค่า · Ctrl+Alt+Q ออก")
         app = App(config)
         app._settings_event = _create_settings_event()

@@ -36,6 +36,15 @@ class Labels(unittest.TestCase):
         for suffix in ("", " เลเวล 1 9", " (เลเวล 10", " เลเวล 19.5"):
             self.assertIsNone(self.names.parse("1x หินสกิลหยาบ" + suffix))
 
+    def test_english_omen_survives_mixed_panel(self):
+        engine = OpenThaiEngine.__new__(OpenThaiEngine)
+        engine.names = self.names
+        engine._boxes = Mock(return_value=[(2, 4, 35, 14), (2, 20, 35, 30)])
+        engine._read = Mock(side_effect=[("1x กิ่งไม้", .99), ("2x Omen of Sanctification", .97)])
+        result = engine.recognize(Capture(bytes(6400), 40, 40))
+        self.assertEqual([row.exact_key for row in result.lines], ["example", "omen of sanctification"])
+        self.assertIsNone(self.names.parse("1x Omen of Sancti"))
+
     def test_low_confidence_retries_and_missing_price_never_guesses(self):
         engine = OpenThaiEngine.__new__(OpenThaiEngine)
         engine.names = self.names

@@ -92,14 +92,14 @@ class IconTemplate:
             raise ValueError(f"ขนาดไอคอนไม่ตรง: {key}")
         self.key, self.w, self.h, self.pixels = key, w, h, pixels
         self.coarse = coarse if coarse is not None else shrink(pixels, w * CELL, h * CELL, CELL // COARSE)
-        self._fine: dict[int, _Art] = {}
+        self._fine: dict[tuple[int, bool], _Art] = {}
 
-    def fine(self, digits: int) -> _Art:
+    def fine(self, digits: int, inner: bool = False) -> _Art:
         """รูปของชั้นละเอียด โดยเว้นที่ให้เลขจำนวนกว้าง digits (สร้างครั้งแรกที่ใช้)."""
-        art = self._fine.get(digits)
+        art = self._fine.get((digits, inner))
         if art is None:
             small = shrink(self.pixels, self.w * CELL, self.h * CELL, CELL // FINE)
-            art = self._fine[digits] = _Art(small, self.w, self.h, FINE, digits)
+            art = self._fine[digits, inner] = _Art(small, self.w, self.h, FINE, digits, inner)
         return art
 
 
@@ -118,12 +118,12 @@ class IconLibrary:
                 keys = groups[picture] = self.same[icon.key] = []
                 self.by_shape.setdefault((icon.w, icon.h), []).append(icon)
             keys.append(icon.key)
-        self._sheets: dict[tuple[int, int], _Sheet] = {}
+        self._sheets: dict[tuple[tuple[int, int], bool], _Sheet] = {}
 
-    def sheet(self, shape: tuple[int, int]) -> _Sheet:
-        sheet = self._sheets.get(shape)
+    def sheet(self, shape: tuple[int, int], inner: bool = False) -> _Sheet:
+        sheet = self._sheets.get((shape, inner))
         if sheet is None:
-            sheet = self._sheets[shape] = _Sheet(self.by_shape[shape])
+            sheet = self._sheets[shape, inner] = _Sheet(self.by_shape[shape], inner)
         return sheet
 
     def __len__(self) -> int:
@@ -154,10 +154,13 @@ class _Art:
 
     __slots__ = ("where", "usable", "pick", "pick_pixels", "_colours", "_clear")
 
-    def __init__(self, small: bytes, w: int, h: int, cell: int, digits: int = 9) -> None:
+    def __init__(self, small: bytes, w: int, h: int, cell: int, digits: int = 9, inner: bool = False) -> None:
         width, count = w * cell, w * h * cell * cell
         # ของที่ซ้อนได้ (ช่องเดียว) มีเลขจำนวนทับมุมซ้ายบน หรือขวาล่าง -> ไม่เอามาเทียบ
         stackable = w == h == 1
+        # Ritual frames can dominate the contrast of dark Omens. Mask the
+        # same outer 1/8 at both resolutions, keeping the original coordinates.
+        inset = cell // 8 if inner else 0
         tl_w, tl_h = cell * digits // 32, cell * 11 // 32
         # ขวาล่าง: เลข level / ตรา "จองไว้" ของ Ritual
         br_x, br_y = cell - cell * 17 // 32, cell - cell * 14 // 32
@@ -166,6 +169,8 @@ class _Art:
         for p, a in enumerate(alpha):
             if a > _ALPHA_MIN:
                 y, x = divmod(p, width)
+                if inset and not (inset <= x < cell - inset and inset <= y < cell - inset):
+                    continue
                 if not (stackable and ((x < tl_w and y < tl_h) or (x >= br_x and y >= br_y))):
                     pixels.append(p)
         self.where = tuple(p + c * count for c in range(3) for p in pixels)
@@ -199,13 +204,14 @@ class _Sheet:
     เลขตัวที่ k = ค่าที่ตำแหน่ง k ของทุกไอคอน ไอคอนละ 32 บิต. สีปัดเหลือ 8 บิตให้พอช่อง
     (ใช้คัดตัวเลือกเท่านั้น คะแนนจริงคิดใหม่จาก _Strip)."""
 
-    def __init__(self, icons: list[IconTemplate]) -> None:
+    def __init__(self, icons: list[IconTemplate], inner: bool = False) -> None:
+        self.inner = inner
         self.icons: list[IconTemplate] = []
         self.templates: list[_Template] = []
         self._stats: list[tuple[int, float, float]] = []  # (จำนวนค่า, ค่าเฉลี่ย, var) ของแม่แบบ
         colours, masks = [], []
         for icon in icons:
-            template = _Art(icon.coarse, icon.w, icon.h, COARSE).on(_NAVY)
+            template = _Art(icon.coarse, icon.w, icon.h, COARSE, inner=inner).on(_NAVY)
             if template is None:
                 continue
             count = icon.w * icon.h * COARSE * COARSE
@@ -595,7 +601,7 @@ def _match_at(view: _View, x: int, y: int, shape, sheet: _Sheet, bg) -> tuple[fl
         top, at, template = 0.0, (cx, cy), None
         # ของช่องเดียวลองสองแบบ: เลขจำนวนหลักเดียว / สองสามหลัก (เช่น 460) ซึ่งบังรูปกว้างกว่า
         for digits in ((9, 18) if shape == (1, 1) else (9,)):
-            tried = icon.fine(digits).on(bg)
+            tried = icon.fine(digits, sheet.inner).on(bg)
             if tried is None:
                 continue
             scores = strip.scores(tried)
@@ -653,6 +659,12 @@ def match_grid(pixels: bytes, width: int, height: int, grid: Grid, library: Icon
             if len(tinted) * 2 < len(covered) or any(c in taken for c in covered):
                 continue
             match = _match_at(view, x, y, shape, library.sheet(shape), tinted[0])
+            if match is None and shape == (1, 1):
+                # Retry only missed single cells. Never use the relaxed score
+                # or an ambiguous match when the border evidence is missing.
+                retry = _match_at(view, x, y, shape, library.sheet(shape, inner=True), tinted[0])
+                if retry and retry[0] >= MIN_SCORE and len(retry[1]) == 1:
+                    match = retry
             if match is not None and (best is None or match[0] > best[0]):
                 best = (match[0], shape, match[1])
         return best

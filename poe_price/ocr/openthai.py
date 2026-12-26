@@ -34,6 +34,9 @@ class ItemNames:
                 key = _key(label)
                 if key and self.names.setdefault(key, english) != english:
                     self.names[key] = None  # ambiguous, never guess a price
+        # The Thai dictionary has no Omens. Keep this English label on mixed panels.
+        omen = "Omen of Sanctification"
+        self.names.setdefault(_key(omen), omen)
         self.tiered = {m[1] for key in self.names if (m := _TIER.fullmatch(key))}
 
     def tier_base(self, text: str) -> str | None:

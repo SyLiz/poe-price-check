@@ -64,10 +64,10 @@ def open_help(parent: tk.Misc, config: AppConfig) -> tk.Toplevel:
     add("    (ห้าม Fullscreen เด็ดขาด — ไม่งั้นจอดำ ราคาไม่ขึ้น)")
     add("2. เปิดโปรแกรม รอมุมซ้ายบนขึ้น “พร้อม! ได้ราคา…”")
     add("3. ในเกม เปิดหน้าต่างของ / ค่าเงิน / รางวัล")
-    add(f"4. กด {config.toggle_key} → ราคาจะโผล่ข้างของแต่ละชิ้น (กดอีกครั้ง = ซ่อน)")
+    add(f"4. กด {config.toggle_key} เพื่ออ่านราคา กดซ้ำเพื่อล้างป้ายเดิมและสแกนใหม่")
 
     add("ปุ่มลัด", "h")
-    add(f"{config.toggle_key}     แสดง / ซ่อนราคา")
+    add(f"{config.toggle_key}     อ่านชื่อและแสดงราคา")
     add(f"{config.icon_key}     จำรูปของในช่อง (Ritual / กระเป๋า / stash)")
     add(f"{config.currency_key}     สลับหน่วยเงิน (divine / exalted / chaos)")
     add(f"{config.settings_key}     เปิดหน้าตั้งค่า (หรือเปิดไฟล์ Settings ในโฟลเดอร์โปรแกรม)")
@@ -91,7 +91,7 @@ def open_help(parent: tk.Misc, config: AppConfig) -> tk.Toplevel:
 
     add(f"โหมดจำรูป {config.icon_key} (หน้าต่างที่ไม่มีชื่อ)", "h")
     add(f"•  เปิดหน้าต่าง Ritual / กระเป๋า / stash เลื่อนเมาส์ออกจากไอเทม แล้วกด {config.icon_key}")
-    add("•  ราคาขึ้นในแต่ละช่อง เป็นราคาต่อ 1 ชิ้น (กดอีกครั้ง = ซ่อน)")
+    add("•  แสดงราคาต่อชิ้นในแต่ละช่อง กดอีกครั้งเพื่อล้างผลเก่าและสแกนใหม่")
     add(f"•  ไอคอนหน้าตัวเลข = หน่วยเงิน กด {config.currency_key} เปลี่ยนได้ทันที")
     add("•  ลงท้าย + = รูปนี้มีหลายแบบ ราคาอย่างน้อยเท่านี้ — กด Ctrl+C ดูตัวจริง")
     add("•  ช่องที่ไม่มีราคา = จำไม่ได้ / rare / magic")

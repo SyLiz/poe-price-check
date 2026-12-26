@@ -147,6 +147,31 @@ class TestMatchGrid(unittest.TestCase):
         found = self.scan([(base, 0, 0)], IconLibrary([*self.icons, twin]))
         self.assertEqual(set(found[0, 0]), {"small0", "twin"})
 
+    def test_dark_icon_recovered_under_bright_ritual_frame(self):
+        # Dim art extends into the frame, unlike the transparent 4px margins in make_icon.
+        def dark_icon(seed):
+            rng = random.Random(seed)
+            pixels = bytearray()
+            for y in range(CELL):
+                for x in range(CELL):
+                    if (x - 15)**2 + (y - 16)**2 < 15**2 and x + y <= 45 and x - y < 19:
+                        v = rng.randrange(12, 58)
+                        pixels.extend((v // 2, v, v + 10, 255))
+                    else:
+                        pixels.extend(bytes(4))
+            return IconTemplate(str(seed), 1, 1, bytes(pixels))
+
+        known = dark_icon(243)
+        library = IconLibrary([known, *self.icons])
+        for icon, expected in ((known, [(known.key,)]), (dark_icon(932), [])):
+            s = Screen(90, 90)
+            s.grid(20, 20, 1, 1, [(icon, 0, 0)])
+            for dx, dy, w, h in ((0, 0, 32, 3), (0, 29, 32, 3), (0, 0, 3, 32),
+                                  (29, 0, 3, 32), (20, 20, 11, 11)):
+                s.rect(20 + dx, 20 + dy, w, h, (50, 160, 225))
+            hits = match_grid(s.pixels, s.w, s.h, Grid(20, 20, 1, 1), library)
+            self.assertEqual([h.icons for h in hits], expected)
+
     def test_offset_of_two_pixels_is_tolerated(self):
         s = Screen(440, 260)
         s.grid(20, 30, 12, 6, [(self.icons[1], 2, 2)])

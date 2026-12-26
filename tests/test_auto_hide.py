@@ -67,6 +67,8 @@ def make_app(auto_hide):
     app._status = lambda text: None
     app._popup = app._icon_rows = app._last_rows = app._hide_timer = None
     app._showing = app._busy = False
+    app.repo = Mock(league_epoch=0)
+    app._icon_timer = None
     return app
 
 
@@ -162,12 +164,12 @@ class AutoHideTests(unittest.TestCase):
         app.overlay.root.advance(1)
         self.assertEqual((app.overlay.items, app._showing, app._icon_rows), ([], False, None))
 
-    def test_zero_keeps_prices_until_key_pressed(self):
+    def test_zero_keeps_prices_until_dismissed(self):
         app = make_app(0)
         app._show_icons(1, ROWS)
         app.overlay.root.advance(3600)
         self.assertTrue(app.overlay.items)
-        app._toggle_icons()
+        app._handle("dismiss", None)
         self.assertEqual(app.overlay.items, [])
 
     def test_changing_currency_restarts_countdown(self):
@@ -183,8 +185,62 @@ class AutoHideTests(unittest.TestCase):
     def test_manual_hide_cancels_timer(self):
         app = make_app(10)
         app._show_icons(1, ROWS)
-        app._toggle()
+        app._handle("dismiss", None)
         self.assertEqual(app.overlay.root.jobs, {})
+
+    def test_rescan_replaces_labels_and_restarts_timeout(self):
+        for action in ("toggle", "icons"):
+            app = make_app(10)
+            app._show_icons(1, ROWS)
+            app.overlay.root.advance(9)
+            app._handle(action, None)
+            self.assertFalse(app.overlay.items)
+            self.assertIsNone(app._icon_rows)
+            self.assertIsNone(app._hide_timer)
+            with patch("poe_price.app.threading.Thread") as thread:
+                app.overlay.root.advance(.08)
+                expected = app._scan_once if action == "toggle" else app._icon_scan_once
+                thread.assert_called_once_with(target=expected, args=(0,), daemon=True)
+                thread.return_value.start.assert_called_once()
+            if action == "toggle":
+                app._handle("show", (0, []))
+            else:
+                app._handle("show_icons", (0, (1, ROWS)))
+            app.overlay.root.advance(2)
+            self.assertTrue(app._showing)
+            app.overlay.root.advance(8)
+            self.assertFalse(app._showing)
+
+    def test_only_latest_rescan_runs_after_previous_worker(self):
+        for result in ("show", "show_icons", "scan_failed"):
+            app = make_app(30)
+            app._busy = True
+            app._toggle_icons()
+            app._toggle()
+            with patch("poe_price.app.threading.Thread") as thread:
+                app.overlay.root.advance(1)
+                thread.assert_not_called()
+                app._handle(result, (0, (1, ROWS)))
+                self.assertFalse(app._showing)
+                app.overlay.root.advance(.08)
+                thread.assert_called_once_with(target=app._scan_once, args=(0,), daemon=True)
+                self.assertFalse(app._discard_scan)
+
+    def test_movement_cancels_queued_and_delayed_scans(self):
+        for busy in (True, False):
+            app = make_app(30)
+            app._busy = busy
+            app._toggle()
+            app._toggle_icons()
+            with patch("poe_price.app.movement_pressed", return_value=True), \
+                    patch("poe_price.app.threading.Thread") as thread:
+                app._poll()
+                if busy:
+                    app._handle("show", (0, []))
+                app.overlay.root.advance(1)
+                thread.assert_not_called()
+                self.assertFalse(app._showing)
+                self.assertIsNone(app._pending_scan)
 
     def test_text_scan_prices_disappear(self):
         app = make_app(10)
