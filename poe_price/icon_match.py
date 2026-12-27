@@ -1,4 +1,4 @@
-"""จำไอเทมจาก "รูปไอคอน" ในตาราง (Ritual, กระเป๋า, stash) — Python ล้วน ไม่แตะจอ/เน็ต.
+"""จำไอเทมจาก "รูปไอคอน" ในตาราง (Ritual, ทรัพย์จากสงคราม, กระเป๋า, stash) — Python ล้วน ไม่แตะจอ/เน็ต.
 
 ใช้กับหน้าต่างที่ไม่มีชื่อให้ OCR อ่าน. ทำงานบนภาพที่ย่อให้ 1 ช่อง = CELL พิกเซลแล้ว:
   1. find_grids   หาตารางช่อง จากเส้นคั่นที่ห่างเท่ากันทุก CELL พิกเซล
@@ -45,7 +45,7 @@ _ALPHA_MIN = 76         # พิกเซลไอคอนที่ใสกว
 _NAVY = (50, 5, 5)      # พื้นหลังช่องที่มีของ (B, G, R) — ใช้ในชั้นหยาบ
 
 _LINE_CONTRAST = 20     # เส้นตารางต้องสว่างกว่าพิกเซลข้าง ๆ เท่านี้ (รวมสองข้าง)
-_MAX_COLS = 12          # ตารางของใน PoE (กระเป๋า / Ritual / stash) กว้าง 12 ช่องเสมอ
+_MAX_COLS = 12          # ตารางของใน PoE กว้างไม่เกิน 12 ช่อง (เช่น ทรัพย์จากสงคราม 8x5, กระเป๋า 12x5, Ritual 12x9, stash)
 _MIN_GRID_CELLS = 12    # เล็กกว่านี้ถือว่าเป็นลายพื้นหลัง ไม่ใช่ตารางจริง
 
 
@@ -341,8 +341,12 @@ _SEG_MASK = (1 << (8 * _SEG)) - 1
 def _phases(bits: list[int], limit: int = 6) -> list[int]:
     """ตำแหน่งเริ่ม (mod CELL) ที่มีเส้นห่างกัน CELL พอดีมากที่สุด."""
     votes = [0] * CELL
-    for x in range(len(bits) - CELL):
+    n = len(bits)
+    for x in range(n - CELL):
         votes[x % CELL] += (bits[x] & bits[x + CELL]).bit_count()
+        # ของกว้าง/สูง 2 ช่องบังเส้นคั่นกลาง -> โหวตเส้นที่ห่าง 2 ช่องด้วย (น้ำหนักครึ่งหนึ่ง)
+        if x + 2 * CELL < n:
+            votes[x % CELL] += (bits[x] & bits[x + 2 * CELL]).bit_count() // 2
     out: list[int] = []
     for p in sorted(range(CELL), key=votes.__getitem__, reverse=True):
         if all(min(abs(p - q), CELL - abs(p - q)) > 2 for q in out):
@@ -388,15 +392,17 @@ def _take_connected(cells: set[tuple[int, int]]) -> set[tuple[int, int]]:
     return part
 
 
-def _grow(grid: Grid, pixels: bytes, width: int, height: int, edges) -> Grid:
+def _grow(grid: Grid, pixels: bytes, width: int, height: int, new_edges) -> Grid:
     """ขยายตารางให้ครบ. แกนที่หาได้ตอนแรกมาจาก "ช่องว่าง" ที่เห็นเส้นชัด — ช่องที่มีของ
     เส้นจะจางจนหลุดไป จึงต่อออกไปทีละแถว/คอลัมน์ ตราบที่ครึ่งหนึ่งยังดูเป็นช่อง."""
 
-    def looks_like_cells(cells) -> float:
+    def looks_like_cells(cells, side: str) -> float:
         cells = list(cells)
         if any(x < 0 or y < 0 or x + CELL >= width or y + CELL >= height for x, y in cells):
             return 0.0
-        return sum(edges(x, y) >= 2 or _background(pixels, width, x, y) is not None
+        # นับเฉพาะ 3 ด้านที่ไม่ซ้ำกับขอบตารางเดิม ต้องเห็นอย่างน้อย 2 ด้าน (กันขอบนอกยืมเส้นเดิมไปหลอก)
+        # หรือมีพื้นหลังสีของช่องที่มีของ — ยังรับคอลัมน์ริมที่สเกลคลาดได้
+        return sum(new_edges(x, y, side) >= 2 or _background(pixels, width, x, y) is not None
                    for x, y in cells) / len(cells)
 
     x0, y0, cols, rows = grid.x, grid.y, grid.cols, grid.rows
@@ -404,13 +410,13 @@ def _grow(grid: Grid, pixels: bytes, width: int, height: int, edges) -> Grid:
         ys = [y0 + j * CELL for j in range(rows)]
         xs = [x0 + i * CELL for i in range(cols)]
         sides = [
-            (looks_like_cells((x, y0 - CELL) for x in xs), "up"),
-            (looks_like_cells((x, y0 + rows * CELL) for x in xs), "down"),
+            (looks_like_cells(((x, y0 - CELL) for x in xs), "up"), "up"),
+            (looks_like_cells(((x, y0 + rows * CELL) for x in xs), "down"), "down"),
         ]
         if cols < _MAX_COLS:
             sides += [
-                (looks_like_cells((x0 - CELL, y) for y in ys), "left"),
-                (looks_like_cells((x0 + cols * CELL, y) for y in ys), "right"),
+                (looks_like_cells(((x0 - CELL, y) for y in ys), "left"), "left"),
+                (looks_like_cells(((x0 + cols * CELL, y) for y in ys), "right"), "right"),
             ]
         best, side = max(sides)
         if best < 0.5 or rows > _MAX_COLS * 2:
@@ -435,27 +441,42 @@ def find_grids(pixels: bytes, width: int, height: int) -> list[Grid]:
     def edge(bits: int, start: int) -> bool:
         return ((bits >> (8 * (start // _SAMPLE))) & _SEG_MASK).bit_count() >= need
 
-    def edges(x: int, y: int) -> int:
-        """จำนวนด้านของช่องที่เห็นเส้นตาราง (0-4)."""
-        return (edge(vert[x], y) + edge(vert[x + CELL], y)
-                + edge(horz[y], x) + edge(horz[y + CELL], x))
+    def new_edges(x: int, y: int, side: str) -> int:
+        """จำนวนด้านใหม่ของช่องที่เห็นเส้นตาราง (0-3, ไม่นับด้านที่ติดกับตารางเดิม)."""
+        left = edge(vert[x], y)
+        right = edge(vert[x + CELL], y)
+        top = edge(horz[y], x)
+        bottom = edge(horz[y + CELL], x)
+        if side == "up":
+            return left + right + top
+        if side == "down":
+            return left + right + bottom
+        if side == "left":
+            return left + top + bottom
+        return right + top + bottom
 
     found: list[tuple[int, Grid]] = []
     for px in _phases(vert):
         for py in _phases(horz):
-            cells = {(i, j)
-                     for i, x in enumerate(range(px, width - CELL, CELL))
-                     for j, y in enumerate(range(py, height - CELL, CELL))
-                     # ต้องเห็นเส้นครบสี่ด้าน และกลางช่องต้องไม่มีเส้น — ไม่งั้นคือลายรก ๆ
-                     # ที่มีเส้นเต็มไปหมด ไม่ใช่ตาราง
-                     if edge(vert[x], y) and edge(horz[y], x)
-                     and edge(vert[x + CELL], y) and edge(horz[y + CELL], x)
-                     and not edge(vert[x + CELL // 2], y) and not edge(horz[y + CELL // 2], x)}
-            while cells:
-                part = _take_connected(cells)
+            cells: dict[tuple[int, int], int] = {}
+            for i, x in enumerate(range(px, width - CELL, CELL)):
+                for j, y in enumerate(range(py, height - CELL, CELL)):
+                    ve = edge(vert[x], y) + edge(vert[x + CELL], y)
+                    he = edge(horz[y], x) + edge(horz[y + CELL], x)
+                    # ช่องว่าง: เห็นเส้นครบสี่ด้าน และกลางช่องต้องไม่มีเส้น — ไม่งั้นคือลายรก ๆ
+                    # ช่องที่มีของ: ต้องเห็นทั้งเส้นตั้งและเส้นนอน (กัน phase ที่ตรงแค่แกนเดียว)
+                    if (ve == 2 and he == 2
+                            and not edge(vert[x + CELL // 2], y) and not edge(horz[y + CELL // 2], x)):
+                        cells[i, j] = 4
+                    elif ve >= 1 and he >= 1 and _background(pixels, width, x, y) is not None:
+                        cells[i, j] = ve + he
+            remaining = set(cells)
+            while remaining:
+                part = _take_connected(remaining)
                 grid = _trim(part, px, py)
                 if grid is not None:
-                    found.append((len(part), _grow(grid, pixels, width, height, edges)))
+                    # ถ่วงน้ำหนักด้วยจำนวนเส้นที่เห็น ให้ phase ที่ตรงเส้นจริงชนะเสมอ
+                    found.append((sum(cells[c] for c in part), _grow(grid, pixels, width, height, new_edges)))
 
     found.sort(key=lambda f: f[0], reverse=True)
     grids: list[Grid] = []
@@ -471,8 +492,10 @@ def _refine(grid: Grid, green: bytes, width: int, height: int) -> Grid:
     การเทียบรูปไวต่อการเหลื่อม 2-3 พิกเซลมาก ขั้นตอนนี้จึงสำคัญต่อจำนวนของที่จำได้."""
 
     def fit(start: float, count: int, length: int, sample) -> tuple[float, float]:
+        # ใช้เฉพาะเส้นใน (ไม่รวมขอบนอก k=0, k=count) กันกรอบทองหนา ๆ ของกล่องกิจกรรมดึงเส้นเบี้ยว
+        ks = range(1, count) if count >= 4 else range(count + 1)
         lines = []  # (ลำดับเส้น, ความแรงของเส้นที่แต่ละตำแหน่งรอบ ๆ จุดที่คาด)
-        for k in range(count + 1):
+        for k in ks:
             at = round(start) + k * CELL
             if at - 6 < 0 or at + 6 >= length:
                 continue
@@ -485,10 +508,14 @@ def _refine(grid: Grid, green: bytes, width: int, height: int) -> Grid:
         # ทุกเส้นต้องเหลื่อมไปทางเดียวกัน -> หาระยะเหลื่อมร่วมก่อน กันไปจับกรอบหน้าต่างแทนเส้นตาราง
         shared = [sum(p[d] for _, p in lines) for d in range(9)]
         common = max(range(9), key=shared.__getitem__)
+        span = range(max(0, common - 2), min(9, common + 3))
+        peaks = [(k, power, max(span, key=power.__getitem__)) for k, power in lines]
+        max_peak = max((power[peak] for _, power, peak in peaks), default=0)
         points = []
-        for k, power in lines:
-            span = range(max(0, common - 2), min(9, common + 3))
-            peak = max(span, key=power.__getitem__)
+        for k, power, peak in peaks:
+            # ตัดเส้นที่จางผิดปกติ (เช่น ถูกของชิ้นใหญ่บังทั้งแนว)
+            if max_peak and power[peak] < max_peak * 0.25:
+                continue
             near = range(max(0, peak - 1), min(9, peak + 2))
             total = sum(power[d] for d in near)
             if total:
@@ -500,7 +527,8 @@ def _refine(grid: Grid, green: bytes, width: int, height: int) -> Grid:
         mp = sum(p * w for _, p, w in points) / weight
         var = sum(w * (k - mk) ** 2 for k, _, w in points)
         pitch = sum(w * (k - mk) * (p - mp) for k, p, w in points) / var
-        if abs(pitch - CELL) > 0.7:
+        # เผื่อ 1.2px ให้ตารางที่จับผิดสเกล (CELL_SCALES ต่าง ~0.79px) แสดง misfit จริงแทนการรีเซ็ตเป็น CELL
+        if abs(pitch - CELL) > 1.2:
             return start, CELL  # เส้นที่จับได้ไม่น่าเชื่อ
         return mp - mk * pitch, pitch
 
@@ -527,7 +555,8 @@ def _background(pixels: bytes, width: int, x: int, y: int) -> tuple[int, int, in
 
     def is_tint(c) -> bool:
         low, mid, top = sorted(c)
-        return top - mid >= 14 and mid - low <= 12 and top < 110
+        # พื้นหลังช่องที่มีของมืดและอิ่มสี (สองช่องที่เหลือต่ำ) — กันพื้นดิน/ไม้สีน้ำตาลอุ่นนอกหน้าต่าง
+        return top - mid >= 14 and mid - low <= 12 and top < 110 and low <= 10 and mid <= 14
 
     tinted = [c for c in ring if is_tint(c)]
     if len(tinted) < len(ring) * 0.15:  # ไอคอนใหญ่บังพื้นหลังได้เกือบหมด

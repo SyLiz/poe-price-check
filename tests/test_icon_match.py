@@ -8,7 +8,7 @@ import unittest
 from poe_price.capture import Capture
 from poe_price.client import parse_item_response, parse_response
 from poe_price.config import AppConfig
-from poe_price.icon_match import CELL, COARSE, Grid, IconLibrary, IconTemplate, find_grids, match_grid, shrink
+from poe_price.icon_match import CELL, COARSE, Grid, IconLibrary, IconTemplate, _background, find_grids, match_grid, shrink
 from poe_price.icon_scan import IconRow, crop, fmt_compact, icon_index, pick_grids, scan_icons
 from poe_price.icons import IconStore, allowed, cell_shape, download
 from poe_price.models import PriceEntry, PriceSnapshot
@@ -95,6 +95,66 @@ class TestFindGrids(unittest.TestCase):
         self.assertEqual(find_grids(plain.pixels, 400, 300), [])
         noise = random.Random(1).randbytes(400 * 300 * 4)
         self.assertEqual(find_grids(noise, 400, 300), [])
+
+    def test_finds_8x5_grid_on_brown_terrain_with_gold_frame_and_dim_top(self):
+        s = Screen(500, 320)
+        s.rect(0, 0, 500, 320, (24, 32, 52))  # พื้นดินสีน้ำตาลอุ่นนอกกล่อง
+        x0, y0 = 60, 50
+        s.rect(x0 - 3, y0 - 3, 8 * CELL + 7, 5 * CELL + 7, (40, 130, 180))  # กรอบทองนอก
+        s.rect(x0 - 1, y0 - 1, 8 * CELL + 3, 5 * CELL + 3, (2, 2, 2))
+        items = [(make_icon(f"orb{k}", seed=k), 0, k) for k in range(5)]
+        s.grid(x0, y0, 8, 5, items)
+        s.rect(x0, y0, 8 * CELL + 1, 2, (3, 3, 3))  # ขอบบนมืดจากเงากรอบ
+        (grid,) = find_grids(s.pixels, s.w, s.h)
+        self.assertEqual((grid.cols, grid.rows), (8, 5))
+        self.assertLessEqual(abs(grid.x - x0), 1)
+        self.assertLessEqual(abs(grid.y - y0), 1)
+        self.assertLess(abs(grid.pitch_x - CELL), 0.2)
+        self.assertLess(abs(grid.pitch_y - CELL), 0.2)
+
+    def test_finds_fully_occupied_8x5_grids(self):
+        x0, y0 = 60, 50
+        # (a) เต็ม 8x5 ด้วยของ 1x1 (ไม่มีช่องว่าง)
+        small_icons = [make_icon(f"s{k}", seed=200 + k) for k in range(4)]
+        s1 = Screen(450, 300)
+        items1 = [(small_icons[(i + j) % len(small_icons)], i, j) for i in range(8) for j in range(5)]
+        s1.grid(x0, y0, 8, 5, items1)
+        (g1,) = find_grids(s1.pixels, s1.w, s1.h)
+        self.assertEqual((g1.cols, g1.rows), (8, 5))
+        self.assertLessEqual(abs(g1.x - x0), 1.5)
+        self.assertLessEqual(abs(g1.y - y0), 1.5)
+        hits1 = match_grid(s1.pixels, s1.w, s1.h, g1, IconLibrary(small_icons))
+        self.assertEqual(len(hits1), 40)
+
+        # (b) เต็ม 8x5 ด้วยของใหญ่ 2x3 + 2x2 (ไม่มีเส้นคั่นด้านในตัวไอเทม)
+        big_icons = [make_icon(f"a{k}", 2, 3, seed=300 + k) for k in range(4)]
+        big_icons += [make_icon(f"h{k}", 2, 2, seed=310 + k) for k in range(4)]
+        items2 = [(big_icons[k], k * 2, 0) for k in range(4)] + [(big_icons[4 + k], k * 2, 3) for k in range(4)]
+        s2 = Screen(450, 300)
+        for icon, i, j in items2:
+            s2.rect(x0 + i * CELL, y0 + j * CELL, icon.w * CELL, icon.h * CELL, (28, 3, 3))
+        for i in range(0, 9, 2):
+            s2.rect(x0 + i * CELL, y0, 1, 5 * CELL + 1, (30, 52, 62))
+        for j in (0, 3, 5):
+            s2.rect(x0, y0 + j * CELL, 8 * CELL + 1, 1, (30, 52, 62))
+        for icon, i, j in items2:
+            s2.paste(icon, x0 + i * CELL, y0 + j * CELL)
+        (g2,) = find_grids(s2.pixels, s2.w, s2.h)
+        self.assertEqual((g2.cols, g2.rows), (8, 5))
+        self.assertLessEqual(abs(g2.x - x0), 1.5)
+        self.assertLessEqual(abs(g2.y - y0), 3.5)
+        hits2 = match_grid(s2.pixels, s2.w, s2.h, g2, IconLibrary(big_icons))
+        self.assertEqual({h.icons[0] for h in hits2}, {ic.key for ic in big_icons})
+
+    def test_background_rejects_brown_terrain_and_keeps_item_tints(self):
+        for terrain in ((24, 32, 52), (13, 15, 37)):
+            s = Screen(CELL, CELL)
+            s.rect(0, 0, CELL, CELL, terrain)
+            self.assertIsNone(_background(s.pixels, s.w, 0, 0))
+        for tint in ((28, 2, 2), (3, 3, 43), (28, 10, 8)):
+            s = Screen(CELL, CELL)
+            s.rect(0, 0, CELL, CELL, tint)
+            self.assertEqual(_background(s.pixels, s.w, 0, 0), tint)
 
 
 class TestMatchGrid(unittest.TestCase):
@@ -331,6 +391,14 @@ class TestScanIcons(unittest.TestCase):
         bag = (Grid(488, 10, 12, 5, 32.0, 32.0), None, 0.975)
         picked = pick_grids([ritual, bag_partial, ritual_wrong_scale, bag])
         self.assertEqual({id(p) for p in picked}, {id(ritual), id(bag)})
+
+    def test_pick_grids_prefers_accurate_8col_grid_over_wrong_scale_9col(self):
+        box_good = (Grid(100, 100, 8, 5, 32.0, 32.0), None, 1.0)
+        box_bad_scale = (Grid(90, 100, 9, 5, 31.2, 31.8), None, 0.975)
+        bag_full = (Grid(500, 100, 12, 5, 32.05, 32.02), None, 1.0)
+        bag_partial = (Grid(510, 100, 4, 5, 32.0, 32.0), None, 1.0)
+        picked = pick_grids([box_bad_scale, box_good, bag_partial, bag_full])
+        self.assertEqual({id(p) for p in picked}, {id(box_good), id(bag_full)})
 
     def test_blank_screen_has_no_grid(self):
         s = Screen(640, 360)

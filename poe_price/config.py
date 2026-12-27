@@ -41,7 +41,7 @@ class AppConfig:
     # default เลี่ยง F5 (มักชนปุ่มในเกม) ใช้ F2/F6
     toggle_key: str = "F2"
     currency_key: str = "F6"
-    icon_key: str = "F3"                # จำรูปไอคอนในตาราง (Ritual / กระเป๋า / stash)
+    icon_key: str = "F3"                # จำรูปไอคอนในตาราง (Ritual / ทรัพย์จากสงคราม / กระเป๋า / stash)
     settings_key: str = "F8"            # เปิดหน้าตั้งค่า (F8 ชนปุ่มถ่ายภาพหน้าจอของเกม -> ให้เปลี่ยนได้)
     auto_hide: int = 30                 # ราคาจาก F2/F3 หายเองกี่วินาที (0 = ค้างจนกดปุ่มซ้ำ)
     thai_ocr: bool = True

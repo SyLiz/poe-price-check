@@ -68,7 +68,7 @@ def open_help(parent: tk.Misc, config: AppConfig) -> tk.Toplevel:
 
     add("ปุ่มลัด", "h")
     add(f"{config.toggle_key}     อ่านชื่อและแสดงราคา")
-    add(f"{config.icon_key}     จำรูปของในช่อง (Ritual / กระเป๋า / stash)")
+    add(f"{config.icon_key}     จำรูปของในช่อง (Ritual / ทรัพย์จากสงคราม / กระเป๋า / stash)")
     add(f"{config.currency_key}     สลับหน่วยเงิน (divine / exalted / chaos)")
     add(f"{config.settings_key}     เปิดหน้าตั้งค่า (หรือเปิดไฟล์ Settings ในโฟลเดอร์โปรแกรม)")
     add("Ctrl + Alt + Q     ปิดโปรแกรม")
@@ -90,7 +90,7 @@ def open_help(parent: tk.Misc, config: AppConfig) -> tk.Toplevel:
     add("•  ราคายูนีค = ราคาเฉลี่ยบน poe.ninja (ไม่ดู roll / corrupt ของชิ้นจริง)")
 
     add(f"โหมดจำรูป {config.icon_key} (หน้าต่างที่ไม่มีชื่อ)", "h")
-    add(f"•  เปิดหน้าต่าง Ritual / กระเป๋า / stash เลื่อนเมาส์ออกจากไอเทม แล้วกด {config.icon_key}")
+    add(f"•  เปิดหน้าต่าง Ritual / ทรัพย์จากสงคราม / กระเป๋า / stash เลื่อนเมาส์ออกจากไอเทม แล้วกด {config.icon_key}")
     add("•  แสดงราคาต่อชิ้นในแต่ละช่อง กดอีกครั้งเพื่อล้างผลเก่าและสแกนใหม่")
     add(f"•  ไอคอนหน้าตัวเลข = หน่วยเงิน กด {config.currency_key} เปลี่ยนได้ทันที")
     add("•  ลงท้าย + = รูปนี้มีหลายแบบ ราคาอย่างน้อยเท่านี้ — กด Ctrl+C ดูตัวจริง")

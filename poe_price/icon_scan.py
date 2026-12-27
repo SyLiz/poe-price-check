@@ -1,4 +1,4 @@
-"""จำรูปทั้งหน้าจอ: ภาพ -> ย่อ -> หาตาราง -> จำไอคอน -> ราคา. ใช้กับหน้าต่างที่ไม่มีชื่อ (Ritual ฯลฯ).
+"""จำรูปทั้งหน้าจอ: ภาพ -> ย่อ -> หาตาราง -> จำไอคอน -> ราคา. ใช้กับหน้าต่างที่ไม่มีชื่อ (Ritual / ทรัพย์จากสงคราม ฯลฯ).
 
 แยกจาก scan.py (OCR) โดยสิ้นเชิง — คนละปุ่ม คนละเส้นทาง ไม่กระทบผลของ F2.
 """
@@ -79,9 +79,10 @@ def pick_grids(found):
         g, _, scale = item
         return (g.x / scale, g.y / scale, (g.x + g.cols * g.pitch_x) / scale, (g.y + g.rows * g.pitch_y) / scale)
 
-    # ความกว้างครบ 12 ช่องก่อน (อันที่ขนาดผิดมักจับได้แค่บางส่วน) แล้วค่อยดูความพอดี
+    # จัดกลุ่มตามความพอดีของระยะช่องก่อน (ขั้นละ 0.35px) เพื่อให้ตาราง 8 ช่องที่ตรงสเกล
+    # ชนะตาราง 9 ช่องที่ผิดสเกล ส่วนในกลุ่มเดียวกันตารางที่กว้างกว่าจะชนะชิ้นส่วนบางส่วน
     out = []
-    for item in sorted(found, key=lambda f: (-f[0].cols, misfit(f))):
+    for item in sorted(found, key=lambda f: (int(misfit(f) / 0.35), -f[0].cols, misfit(f))):
         x0, y0, x1, y1 = box(item)
         if not any(x0 < b[2] and b[0] < x1 and y0 < b[3] and b[1] < y1 for b in map(box, out)):
             out.append(item)

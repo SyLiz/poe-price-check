@@ -4,7 +4,7 @@
   - PriceRepository  : ดึง/รีเฟรชราคาเบื้องหลัง
   - HotkeyListener   : F2 อ่านชื่อ, F3 จำรูปในตาราง, F6 สลับหน่วยเงิน, F8 ตั้งค่า, Ctrl+Alt+Q ออก
   - one-shot scan    : กด F2 = จับภาพ -> OCR -> จับคู่ราคา "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
-  - จำรูป (icon_scan)  : กด F3 = จับภาพ -> จำไอคอนในช่อง Ritual/กระเป๋า/stash -> ราคาในแต่ละช่อง
+  - จำรูป (icon_scan)  : กด F3 = จับภาพ -> จำไอคอนในช่อง Ritual/ทรัพย์จากสงคราม/กระเป๋า/stash -> ราคาในแต่ละช่อง
   - Overlay (Tk)     : วาดราคาข้างขวาของแต่ละชิ้น
 
 threading: Tk อยู่ main thread เท่านั้น. hotkey/worker thread สื่อสารกลับ Tk
@@ -692,7 +692,7 @@ class App:
 
     def _show_icons(self, grids: int, rows) -> None:
         if not rows:
-            self._status("ไม่เจอตารางช่องของ — เปิดหน้าต่าง Ritual / กระเป๋า / stash แล้วกดใหม่" if not grids
+            self._status("ไม่เจอตารางช่องของ — เปิดหน้าต่าง Ritual / ทรัพย์จากสงคราม / กระเป๋า / stash แล้วกดใหม่" if not grids
                          else "จำของในช่องไม่ได้เลย — เลื่อนเมาส์ออกจากไอเทมแล้วกดใหม่ หรือใช้ Ctrl+C")
             return
         self._popup = None  # อาจกด Ctrl+C ระหว่างรอผลสแกน
