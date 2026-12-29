@@ -89,6 +89,120 @@ def pick_grids(found):
     return out
 
 
+def _tiered_group(prices: dict[str, PriceEntry]) -> dict[int, str] | None:
+    """ตรวจว่าเป็นกลุ่ม currency 3 ขั้น (ปกติ / Greater / Perfect) ที่ใช้รูปเดียวกันไหม."""
+    if len(prices) < 2:
+        return None
+    for name in prices:
+        if name.startswith(("greater ", "perfect ")):
+            continue
+        tiers = {1: name}
+        greater = f"greater {name}"
+        perfect = f"perfect {name}"
+        if greater in prices:
+            tiers[2] = greater
+        if perfect in prices:
+            tiers[3] = perfect
+        if len(tiers) >= 2 and set(prices) == set(tiers.values()):
+            return tiers
+    return None
+
+
+def detect_roman_tier(cap: Capture, x: float, y: float, w: float, h: float) -> int | None:
+    """อ่านเลขโรมันขั้นไอเทม (II / III) มุมขวาล่างจากภาพความละเอียดเต็ม.
+    คืน 1 (ไม่มีเลขโรมัน), 2 (II), 3 (III) หรือ None ถ้ามุมขวาล่างถูกตราจองสีทองบัง/ไม่แน่ใจ."""
+    x0 = max(0, round(x + w * 0.62))
+    x1 = min(cap.width, round(x + w * 0.98))
+    y0 = max(0, round(y + h * 0.58))
+    y1 = min(cap.height, round(y + h * 0.96))
+    rw, rh = x1 - x0, y1 - y0
+    if rw < 8 or rh < 10:
+        return None
+    px = cap.pixels
+    stride = cap.width * 4
+
+    # กันตราจองสีทองของ Ritual ที่บังมุมขวาล่าง — อย่าเดาเป็นขั้น 1
+    gold = 0
+    for yy in range(y0, y1):
+        row = yy * stride
+        for xx in range(x0, x1):
+            i = row + xx * 4
+            b, g, r = px[i], px[i + 1], px[i + 2]
+            if r - b >= 45 and g - b >= 25 and r >= 120:
+                gold += 1
+    if gold >= rw * rh * 0.18:
+        return None
+
+    # หาแท่งสีขาวแนวตั้งในมุมขวาล่าง (เลขโรมัน II / III)
+    min_bar_h = max(5, round(h * 0.13))
+    max_bar_h = max(min_bar_h + 2, round(h * 0.36))
+    max_bar_w = max(3, round(w * 0.08))
+    col_runs: list[tuple[int, int, int]] = []
+    for xx in range(x0, x1):
+        best_len, best_top, best_bot = 0, 0, 0
+        cur_len, cur_top = 0, 0
+        for yy in range(y0, y1):
+            i = yy * stride + xx * 4
+            b, g, r = px[i], px[i + 1], px[i + 2]
+            mn = b if b <= g and b <= r else (g if g <= r else r)
+            mx = b if b >= g and b >= r else (g if g >= r else r)
+            if mn >= 165 and mx - mn <= 45:
+                if cur_len == 0:
+                    cur_top = yy
+                cur_len += 1
+                if cur_len > best_len:
+                    best_len, best_top, best_bot = cur_len, cur_top, yy
+            else:
+                cur_len = 0
+        if min_bar_h <= best_len <= max_bar_h:
+            col_runs.append((xx, best_top, best_bot))
+
+    if not col_runs:
+        return 1
+
+    bars: list[tuple[int, int, int, int]] = []
+    left = right = col_runs[0][0]
+    tops, bots = [col_runs[0][1]], [col_runs[0][2]]
+    for xx, top_y, bot_y in col_runs[1:]:
+        if xx == right + 1:
+            right = xx
+            tops.append(top_y)
+            bots.append(bot_y)
+        else:
+            bars.append((left, right, min(tops), max(bots)))
+            left = right = xx
+            tops, bots = [top_y], [bot_y]
+    bars.append((left, right, min(tops), max(bots)))
+
+    # กันก้อนขาวที่ไม่ใช่ขีดตัว I หรือจำนวนขีดไม่ตรง II / III
+    if any((r - l + 1) > max_bar_w for l, r, _, _ in bars):
+        return None
+    if len(bars) not in (2, 3):
+        return None
+    align_tol = max(2, round(h * 0.05))
+    max_gap = max(6, round(w * 0.13))
+    if max(b[2] for b in bars) - min(b[2] for b in bars) > align_tol:
+        return None
+    if max(b[3] for b in bars) - min(b[3] for b in bars) > align_tol:
+        return None
+    if any(bars[k + 1][0] - bars[k][1] > max_gap for k in range(len(bars) - 1)):
+        return None
+    return len(bars)
+
+
+def resolve_tiered_prices(cap: Capture, x: float, y: float, w: float, h: float,
+                          prices: dict[str, PriceEntry]) -> dict[str, PriceEntry]:
+    """เจาะจงราคาขั้นของ currency ที่ใช้รูปเดียวกัน (ปกติ / Greater / Perfect) จากเลขโรมันมุมขวาล่าง."""
+    tiers = _tiered_group(prices)
+    if tiers is None:
+        return prices
+    tier = detect_roman_tier(cap, x, y, w, h)
+    if tier in tiers:
+        key = tiers[tier]
+        return {key: prices[key]}
+    return prices
+
+
 def scan_icons(cap: Capture, library: IconLibrary, index: dict[str, dict[str, PriceEntry]],
                window: tuple[int, int, int, int] | None = None) -> tuple[int, list[IconRow]]:
     """คืน (จำนวนตารางที่เจอ, ของที่จำได้). window = พื้นที่หน้าต่างเกม (left, top, w, h) —
@@ -121,8 +235,9 @@ def scan_icons(cap: Capture, library: IconLibrary, index: dict[str, dict[str, Pr
             for hit in match_grid(small.pixels, small.width, small.height, grid, library):
                 prices = {name: entry for key in hit.icons for name, entry in index.get(key, {}).items()}
                 if prices:
-                    rows.append(IconRow(left + hit.x / scale, top + hit.y / scale,
-                                        hit.w / scale, hit.h / scale,
+                    hx, hy, hw, hh = hit.x / scale, hit.y / scale, hit.w / scale, hit.h / scale
+                    prices = resolve_tiered_prices(source, hx, hy, hw, hh, prices)
+                    rows.append(IconRow(left + hx, top + hy, hw, hh,
                                         tuple(prices), tuple(prices.values()), hit.score))
         return len(grids), rows
     return 0, []

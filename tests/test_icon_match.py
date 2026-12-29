@@ -9,7 +9,10 @@ from poe_price.capture import Capture
 from poe_price.client import parse_item_response, parse_response
 from poe_price.config import AppConfig
 from poe_price.icon_match import CELL, COARSE, Grid, IconLibrary, IconTemplate, _background, find_grids, match_grid, shrink
-from poe_price.icon_scan import IconRow, crop, fmt_compact, icon_index, pick_grids, scan_icons
+from poe_price.icon_scan import (
+    IconRow, crop, detect_roman_tier, fmt_compact, icon_index, pick_grids,
+    resolve_tiered_prices, scan_icons,
+)
 from poe_price.icons import IconStore, allowed, cell_shape, download
 from poe_price.models import PriceEntry, PriceSnapshot
 
@@ -436,6 +439,59 @@ class TestScanIcons(unittest.TestCase):
     def test_blank_screen_has_no_grid(self):
         s = Screen(640, 360)
         self.assertEqual(scan_icons(Capture(s.pixels, 640, 360), IconLibrary(), {}), (0, []))
+
+
+class TestTieredIcons(unittest.TestCase):
+    def _cell(self, size, bars=(), gold_badge=False, blob=False):
+        s = Screen(size, size)
+        s.rect(0, 0, size, size, (28, 3, 3))
+        if gold_badge:
+            s.rect(round(size * 0.65), round(size * 0.62), round(size * 0.30), round(size * 0.30), (40, 140, 210))
+        if blob:
+            s.rect(round(size * 0.72), round(size * 0.68), round(size * 0.16), round(size * 0.20), (240, 240, 240))
+        bar_w = max(2, round(size * 0.035))
+        bar_h = round(size * 0.20)
+        top = round(size * 0.68)
+        for bx in bars:
+            s.rect(round(size * bx), top, bar_w, bar_h, (240, 240, 240))
+        return Capture(s.pixels, size, size)
+
+    def test_detect_roman_tier_distinguishes_tier1_ii_iii_and_gold_badge(self):
+        for size in (53, 70):
+            self.assertEqual(detect_roman_tier(self._cell(size), 0, 0, size, size), 1)
+            self.assertEqual(detect_roman_tier(self._cell(size, bars=(0.76, 0.85)), 0, 0, size, size), 2)
+            self.assertEqual(detect_roman_tier(self._cell(size, bars=(0.70, 0.79, 0.88)), 0, 0, size, size), 3)
+            self.assertIsNone(detect_roman_tier(self._cell(size, gold_badge=True), 0, 0, size, size))
+            self.assertIsNone(detect_roman_tier(self._cell(size, bars=(0.82,)), 0, 0, size, size))
+            self.assertIsNone(detect_roman_tier(self._cell(size, blob=True), 0, 0, size, size))
+
+    def test_resolve_tiered_prices_narrows_greater_and_perfect_only_for_tiered_groups(self):
+        for base in ("exalted orb", "chaos orb", "regal orb", "orb of transmutation", "orb of augmentation"):
+            with self.subTest(base=base):
+                group = {
+                    base: PriceEntry(0.0028, 1.0, 0.048),
+                    f"greater {base}": PriceEntry(0.0147, 5.2, 0.253),
+                    f"perfect {base}": PriceEntry(2.74, 980.0, 47.1),
+                }
+                self.assertEqual(set(resolve_tiered_prices(self._cell(70), 0, 0, 70, 70, group)), {base})
+                self.assertEqual(
+                    set(resolve_tiered_prices(self._cell(70, bars=(0.76, 0.85)), 0, 0, 70, 70, group)),
+                    {f"greater {base}"},
+                )
+                self.assertEqual(
+                    set(resolve_tiered_prices(self._cell(70, bars=(0.70, 0.79, 0.88)), 0, 0, 70, 70, group)),
+                    {f"perfect {base}"},
+                )
+                self.assertEqual(
+                    set(resolve_tiered_prices(self._cell(70, gold_badge=True), 0, 0, 70, 70, group)),
+                    set(group),
+                )
+
+        runes = {
+            "ancient rune of blades": PriceEntry(0.004, 1.4, 0.07),
+            "ancient rune of dueling": PriceEntry(0.009, 3.2, 0.15),
+        }
+        self.assertEqual(set(resolve_tiered_prices(self._cell(70), 0, 0, 70, 70, runes)), set(runes))
 
 
 class TestIconKeyConfig(unittest.TestCase):
