@@ -43,6 +43,9 @@ _invalidate = _bind(_user, "InvalidateRect", w.BOOL, w.HWND, c.c_void_p, w.BOOL)
 _set_timer = _bind(_user, "SetTimer", w.WPARAM, w.HWND, w.WPARAM, w.UINT, c.c_void_p)
 _stop_timer = _bind(_user, "KillTimer", w.BOOL, w.HWND, w.WPARAM)
 _down = _bind(_user, "GetAsyncKeyState", w.SHORT, c.c_int)
+_show = _bind(_user, "ShowWindow", w.BOOL, w.HWND, c.c_int)
+_SW_HIDE = 0
+_SW_SHOWNOACTIVATE = 4
 
 
 def _clamp(x, y, work):
@@ -89,6 +92,20 @@ class FloatingButton:
         self.position = position
         # HWND_TOPMOST, SWP_SHOWWINDOW | SWP_NOACTIVATE
         _position(self.hwnd, -1, *position, _SIZE, _SIZE, 0x50)
+
+    def set_visible(self, visible: bool) -> None:
+        """ซ่อน/แสดงปุ่มลอยโดยไม่แย่งโฟกัสจากเกม."""
+        if not self.hwnd:
+            return
+        if not visible:
+            if self.press:
+                _stop_timer(self.hwnd, 1)
+                self.press = None
+                self.dragging = False
+            _show(self.hwnd, _SW_HIDE)
+        else:
+            _show(self.hwnd, _SW_SHOWNOACTIVATE)
+            self._place(self.position)
 
     def _paint(self, hwnd):
         paint = _Paint()

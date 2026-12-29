@@ -13,7 +13,11 @@ _shell = c.WinDLL("shell32", use_last_error=True)
 _TRAY = 0x8001  # WM_APP + 1
 _CLASS_NAME = "SyLiz.PoePriceCheck.Tray"
 _MENU = {1: ("ตั้งค่า", "settings"), 2: ("อัปเดตราคา", "refresh"),
-         3: ("ซ่อนราคา", "dismiss"), 4: ("ปิดโปรแกรม", "quit")}
+         3: ("ซ่อน overlay", "toggle_overlay"), 4: ("ปิดโปรแกรม", "quit")}
+_MF_CHECKED = 0x8
+_MF_SEPARATOR = 0x800
+_TIP_NORMAL = "PoE Price Check • คลิกเพื่อตั้งค่า • คลิกขวาเปิดเมนู"
+_TIP_HIDDEN = "PoE Price Check (ซ่อน overlay อยู่) • คลิกเพื่อตั้งค่า • คลิกขวาเปิดเมนู"
 
 
 class _NotifyIcon(c.Structure):
@@ -41,8 +45,10 @@ _post = _bind(_user, "PostMessageW", w.BOOL, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 
 
 class Tray:
-    def __init__(self, dispatch):
+    def __init__(self, dispatch, hide_key: str = ""):
         self.dispatch = dispatch
+        self.hide_key = hide_key
+        self.overlay_hidden = False
         self.button = None
         self.hwnd = self.icon = None
         self._restart = _message("TaskbarCreated")
@@ -62,7 +68,7 @@ class Tray:
                 raise c.WinError(c.get_last_error())
             self.data = _NotifyIcon(size=c.sizeof(_NotifyIcon), hwnd=self.hwnd, uid=1,
                                     flags=7, message=_TRAY, icon=self.icon,
-                                    tip="PoE Price Check • คลิกเพื่อตั้งค่า • คลิกขวาเปิดเมนู")
+                                    tip=_TIP_NORMAL)
             self._add()
         except Exception:
             self.close()
@@ -72,6 +78,13 @@ class Tray:
         if not _notify(0, c.byref(self.data)):  # NIM_ADD
             print("[tray] Windows could not add the notification icon")
 
+    def set_overlay_hidden(self, hidden: bool) -> None:
+        """อัปเดตสถานะซ่อน overlay (เครื่องหมายถูกในเมนู + tooltip บน taskbar)."""
+        self.overlay_hidden = bool(hidden)
+        self.data.tip = _TIP_HIDDEN if self.overlay_hidden else _TIP_NORMAL
+        if self.icon and self.hwnd:
+            _notify(1, c.byref(self.data))  # NIM_MODIFY
+
     def _menu(self):
         pos = w.POINT()
         if not _cursor(c.byref(pos)):
@@ -80,10 +93,12 @@ class Tray:
         if not menu:
             return
         try:
-            for key, (label, _) in _MENU.items():
+            for key, (label, action) in _MENU.items():
                 if key == 4:
-                    _append(menu, 0x800, 0, None)  # MF_SEPARATOR
-                _append(menu, 0, key, label)
+                    _append(menu, _MF_SEPARATOR, 0, None)
+                flags = _MF_CHECKED if action == "toggle_overlay" and self.overlay_hidden else 0
+                text = f"{label}\t{self.hide_key}" if action == "toggle_overlay" and self.hide_key else label
+                _append(menu, flags, key, text)
             _foreground(self.hwnd)
             command = _track(menu, 0x102, pos.x, pos.y, 0, self.hwnd, None)
             _post(self.hwnd, 0, 0, 0)  # WM_NULL lets Windows close the menu on click-away

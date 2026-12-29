@@ -39,7 +39,6 @@ TIE_MARGIN = 0.04       # ตัวรองห่างไม่ถึงเท
 # หลุดมาเป็นของชิ้นเล็กได้คะแนนถึง 0.91 (ของจริงบนภาพจริงได้ 0.89-0.99)
 HIDDEN_MIN_SCORE = 0.93
 _TOP = 8                # จำนวนตัวที่ผ่านจากชั้นหยาบไปชั้นละเอียด
-_COARSE_START = 0.45    # ชั้นหยาบก่อนเลื่อน: ต่ำกว่านี้ไม่มีทางใช่
 _COARSE_MIN = 0.6       # ชั้นหยาบหลังเลื่อน: ต่ำกว่านี้ไม่ส่งไปชั้นละเอียด
 _ALPHA_MIN = 76         # พิกเซลไอคอนที่ใสกว่านี้ไม่เอามาเทียบ
 _NAVY = (50, 5, 5)      # พื้นหลังช่องที่มีของ (B, G, R) — ใช้ในชั้นหยาบ
@@ -207,7 +206,6 @@ class _Sheet:
     def __init__(self, icons: list[IconTemplate], inner: bool = False) -> None:
         self.inner = inner
         self.icons: list[IconTemplate] = []
-        self.templates: list[_Template] = []
         self._stats: list[tuple[int, float, float]] = []  # (จำนวนค่า, ค่าเฉลี่ย, var) ของแม่แบบ
         colours, masks = [], []
         for icon in icons:
@@ -221,7 +219,6 @@ class _Sheet:
                 row[p] = v
                 mask[p % count] = 1
             self.icons.append(icon)
-            self.templates.append(template)
             n = len(rounded.values)
             self._stats.append((n, rounded.total / n, rounded.var))
             colours.append(row)
@@ -518,15 +515,42 @@ def _refine(grid: Grid, green: bytes, width: int, height: int) -> Grid:
                 continue
             near = range(max(0, peak - 1), min(9, peak + 2))
             total = sum(power[d] for d in near)
-            if total:
-                points.append((k, round(start) + k * CELL - 4 + sum(d * power[d] for d in near) / total, total))
-        weight = sum(w for *_, w in points)
-        if len(points) < 3:
+            all_p = sum(power)
+            if total and all_p:
+                pos = round(start) + k * CELL - 4 + sum(d * power[d] for d in near) / total
+                # เส้นตารางจริงแคบและคม (พลังงานกระจุกอยู่รอบ peak); กรอบทองสองชั้น/ลายไอเทมแผ่กว้าง
+                sharp = total / all_p
+                points.append((k, pos, total * sharp * sharp, sharp))
+        # ถ้ามีเส้นสะอาดคมชัดอย่างน้อย 3 เส้น ให้ใช้เฉพาะกลุ่มนั้นก่อน
+        clean = [pt for pt in points if pt[3] >= 0.65]
+        pts = clean if len(clean) >= 3 else points
+        if len(pts) < 3:
             return start, CELL
-        mk = sum(k * w for k, _, w in points) / weight
-        mp = sum(p * w for _, p, w in points) / weight
-        var = sum(w * (k - mk) ** 2 for k, _, w in points)
-        pitch = sum(w * (k - mk) * (p - mp) for k, p, w in points) / var
+        # หาเส้นตรงที่มีน้ำหนักจุดร่วม (inliers ภายใน ±0.5px) สูงสุด กันกรอบทองหรือ outlier ดึงเส้นเบี้ยว
+        best_inliers = pts
+        best_score = -1.0
+        for i in range(len(pts)):
+            k1, p1 = pts[i][0], pts[i][1]
+            for j in range(i + 1, len(pts)):
+                k2, p2 = pts[j][0], pts[j][1]
+                slope = (p2 - p1) / (k2 - k1)
+                if abs(slope - CELL) > 1.2:
+                    continue
+                inliers = [pt for pt in pts if abs(pt[1] - (p1 + (pt[0] - k1) * slope)) <= 0.5]
+                if len(inliers) < 3:
+                    continue
+                score = sum(pt[2] for pt in inliers)
+                if score > best_score:
+                    best_score = score
+                    best_inliers = inliers
+        pts = best_inliers
+        weight = sum(pt[2] for pt in pts)
+        mk = sum(pt[0] * pt[2] for pt in pts) / weight
+        mp = sum(pt[1] * pt[2] for pt in pts) / weight
+        var = sum(pt[2] * (pt[0] - mk) ** 2 for pt in pts)
+        if var < 1e-9:
+            return start, CELL
+        pitch = sum(pt[2] * (pt[0] - mk) * (pt[1] - mp) for pt in pts) / var
         # เผื่อ 1.2px ให้ตารางที่จับผิดสเกล (CELL_SCALES ต่าง ~0.79px) แสดง misfit จริงแทนการรีเซ็ตเป็น CELL
         if abs(pitch - CELL) > 1.2:
             return start, CELL  # เส้นที่จับได้ไม่น่าเชื่อ
@@ -601,28 +625,34 @@ def _match_at(view: _View, x: int, y: int, shape, sheet: _Sheet, bg) -> tuple[fl
         return {(dx, dy): patch for dx, dy in offsets
                 if (patch := view.patch(step, x + dx, y + dy, w, h)) is not None}
 
-    # ชั้นหยาบ: ลองตรงกลางก่อนทั้งชุด แล้วเลื่อนเฉพาะตัวที่พอมีแวว
+    # ชั้นหยาบ: เทียบทั้ง 5 ระยะเลื่อนพร้อมกัน — ไอคอนเส้นบาง (เช่น Omen แบบวง) ที่เลื่อน 2px
+    # คะแนนที่ (0, 0) อาจตกต่ำกว่า 0.45 แต่ที่ระยะเลื่อนจริงสูงกว่า 0.90
     near = patches(CELL // COARSE, ((0, 0), (-2, 0), (2, 0), (0, -2), (0, 2)))
     if not near:
         return None
-    rough = sheet.scores(next(iter(near.values())))
-    pool = sorted((i for i, s in enumerate(rough) if s >= _COARSE_START),
-                  key=rough.__getitem__, reverse=True)[:_TOP * 3]
-    if not pool:
+    best_scores: list[float] | None = None
+    best_offs: list[tuple[int, int]] = []
+    for off, patch in near.items():
+        sc = sheet.scores(patch)
+        if best_scores is None:
+            best_scores = sc
+            best_offs = [off] * len(sc)
+        else:
+            for i, s in enumerate(sc):
+                if s > best_scores[i]:
+                    best_scores[i] = s
+                    best_offs[i] = off
+    if not best_scores:
         return None
-    strip, offsets = _Strip(list(near.values())), list(near)
-    best = []  # (คะแนน, ระยะเลื่อน, ไอคอน)
-    for i in pool:
-        scores = strip.scores(sheet.templates[i])
-        s = max(scores)
-        best.append((s, offsets[scores.index(s)], sheet.icons[i]))
-    best.sort(key=lambda b: b[0], reverse=True)
+    best = sorted(((best_scores[i], best_offs[i], sheet.icons[i])
+                   for i in range(len(best_scores)) if best_scores[i] >= _COARSE_MIN),
+                  key=lambda b: b[0], reverse=True)
+    if not best:
+        return None
 
     strips: dict[tuple[int, int], tuple[_Strip, list[tuple[int, int]]]] = {}
     out = []  # (คะแนน, key, แม่แบบ, ตำแหน่งที่เข้ากันที่สุด)
     for s, (cx, cy), icon in best[:_TOP]:
-        if s < _COARSE_MIN:
-            break
         if (cx, cy) not in strips:
             around = patches(CELL // FINE, [(cx + a, cy + b) for a in (-1, 0, 1) for b in (-1, 0, 1)])
             strips[cx, cy] = _Strip(list(around.values())), list(around)

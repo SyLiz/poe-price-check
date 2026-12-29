@@ -105,3 +105,22 @@ class ButtonTests(unittest.TestCase):
             self.assertEqual(b._proc(1, 0x21, 0, 0), 3)
             b._proc(1, 0x205, 0, 0)
             b.dispatch.assert_called_with("icons")
+
+    def test_set_visible_hides_and_restores_without_stealing_focus(self):
+        b = floating.FloatingButton.__new__(floating.FloatingButton)
+        b.hwnd = 1
+        b.position = (100, 100)
+        b.press = (110, 110, 100, 100)
+        b.dragging = True
+        b._place = Mock()
+        with patch.object(floating, "_stop_timer") as stop, patch.object(floating, "_show") as show:
+            b.set_visible(False)
+            stop.assert_called_once_with(1, 1)
+            self.assertIsNone(b.press)
+            self.assertFalse(b.dragging)
+            show.assert_called_once_with(1, floating._SW_HIDE)
+
+            show.reset_mock()
+            b.set_visible(True)
+            show.assert_called_once_with(1, floating._SW_SHOWNOACTIVATE)
+            b._place.assert_called_once_with((100, 100))

@@ -71,6 +71,7 @@ def open_help(parent: tk.Misc, config: AppConfig) -> tk.Toplevel:
     add(f"{config.icon_key}     จำรูปของในช่อง (Ritual / ทรัพย์จากสงคราม / กระเป๋า / stash)")
     add(f"{config.currency_key}     สลับหน่วยเงิน (divine / exalted / chaos)")
     add(f"{config.settings_key}     เปิดหน้าตั้งค่า (หรือเปิดไฟล์ Settings ในโฟลเดอร์โปรแกรม)")
+    add(f"{config.hide_overlay_key}     ซ่อน/แสดง overlay ทั้งหมด (ป้ายราคา + ปุ่มลอย)")
     add("Ctrl + Alt + Q     ปิดโปรแกรม")
 
     add("ภาษาเกม", "h")
@@ -201,10 +202,11 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     for i, (field, label) in enumerate((("toggle_key", "อ่านชื่อและแสดงราคา"),
                                         ("icon_key", "จำรูปในกระเป๋า"),
                                         ("currency_key", "สลับหน่วยเงิน"),
+                                        ("hide_overlay_key", "ซ่อน/แสดง overlay"),
                                         ("settings_key", "เปิดหน้าตั้งค่า"))):
         shortcuts[field] = combo(keys, i, label, getattr(config, field), KEY_ORDER)
     ttk.Label(keys, text="เลือกปุ่มที่ไม่ซ้ำกับเกม   ·   Ctrl+Alt+Q ปิดโปรแกรม",
-              foreground="#495c70").grid(row=4, columnspan=2, sticky="w", pady=12)
+              foreground="#495c70").grid(row=5, columnspan=2, sticky="w", pady=12)
 
     clip = tk.BooleanVar(win, config.clipboard_mode)
     trade = tk.BooleanVar(win, config.trade_enabled and config.clipboard_mode)

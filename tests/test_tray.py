@@ -28,7 +28,7 @@ class TrayTests(unittest.TestCase):
         self.dispatch.assert_called_once_with("settings")
         with patch.object(tray, "_foreground"), patch.object(tray, "_cursor", return_value=True), \
                 patch.object(tray, "_track") as track:
-            for command, action in [(1, "settings"), (2, "refresh"), (3, "dismiss"), (4, "quit"), (0, None)]:
+            for command, action in [(1, "settings"), (2, "refresh"), (3, "toggle_overlay"), (4, "quit"), (0, None)]:
                 self.dispatch.reset_mock()
                 track.return_value = command
                 self.event(tray._TRAY, 0x205)
@@ -36,6 +36,28 @@ class TrayTests(unittest.TestCase):
                     self.dispatch.assert_called_once_with(action)
                 else:
                     self.dispatch.assert_not_called()
+
+    def test_overlay_hidden_checks_menu_item_and_updates_tooltip(self):
+        self.icon.hide_key = "F9"
+        with patch.object(tray, "_foreground"), patch.object(tray, "_cursor", return_value=True), \
+                patch.object(tray, "_track", return_value=0), patch.object(tray, "_append") as append:
+            self.event(tray._TRAY, 0x205)
+            item3 = [c.args for c in append.call_args_list if c.args[2] == 3][0]
+            self.assertEqual((item3[1], item3[3]), (0, "ซ่อน overlay\tF9"))
+
+            append.reset_mock()
+            self.notify.reset_mock()
+            self.icon.set_overlay_hidden(True)
+            self.notify.assert_called_once()
+            self.assertEqual(self.notify.call_args.args[0], 1)
+            self.assertIn("ซ่อน overlay อยู่", self.icon.data.tip)
+
+            self.event(tray._TRAY, 0x205)
+            item3 = [c.args for c in append.call_args_list if c.args[2] == 3][0]
+            self.assertEqual((item3[1], item3[3]), (tray._MF_CHECKED, "ซ่อน overlay\tF9"))
+
+            self.icon.set_overlay_hidden(False)
+            self.assertNotIn("ซ่อน overlay อยู่", self.icon.data.tip)
 
     def test_explorer_restart_and_shutdown(self):
         self.event(self.icon._restart, 0)

@@ -43,6 +43,7 @@ class AppConfig:
     currency_key: str = "F6"
     icon_key: str = "F3"                # จำรูปไอคอนในตาราง (Ritual / ทรัพย์จากสงคราม / กระเป๋า / stash)
     settings_key: str = "F8"            # เปิดหน้าตั้งค่า (F8 ชนปุ่มถ่ายภาพหน้าจอของเกม -> ให้เปลี่ยนได้)
+    hide_overlay_key: str = "F9"        # ซ่อน/แสดง overlay ทั้งหมด (ป้ายราคา + ปุ่มลอย)
     auto_hide: int = 30                 # ราคาจาก F2/F3 หายเองกี่วินาที (0 = ค้างจนกดปุ่มซ้ำ)
     thai_ocr: bool = True
     floating_button: bool = True
@@ -119,6 +120,7 @@ class AppConfig:
             currency_key=text("currency_key"),
             icon_key=text("icon_key"),
             settings_key=text("settings_key"),
+            hide_overlay_key=text("hide_overlay_key"),
             auto_hide=max(0, number("auto_hide")),
             thai_ocr=data.get("ocr_mode") != "english",
             floating_button=flag("floating_button"),
@@ -132,4 +134,10 @@ class AppConfig:
         used = (cfg.toggle_key, cfg.currency_key, cfg.settings_key)
         if cfg.icon_key in used:
             cfg.icon_key = next(k for k in ("F3", "F10", "F11", "F12") if k not in used)
+        # ผู้ใช้เดิมอาจตั้ง F9 เป็นปุ่มอื่นไว้ก่อนมีโหมดซ่อน overlay -> ย้ายไปปุ่มที่ว่าง
+        used_all = (cfg.toggle_key, cfg.icon_key, cfg.currency_key, cfg.settings_key)
+        if cfg.hide_overlay_key in used_all:
+            cfg.hide_overlay_key = next(
+                k for k in ("F9", "F10", "F11", "F12", "Insert", "End") if k not in used_all
+            )
         return cfg

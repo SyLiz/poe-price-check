@@ -156,6 +156,23 @@ class TestFindGrids(unittest.TestCase):
             s.rect(0, 0, CELL, CELL, tint)
             self.assertEqual(_background(s.pixels, s.w, 0, 0), tint)
 
+    def test_refine_ignores_gold_framed_ritual_columns(self):
+        x0, y0 = 30, 40
+        items = [(make_icon(f"omen{i}_{j}", seed=400 + i * 10 + j), i, j) for i in range(3) for j in range(6)]
+        s = Screen(460, 280)
+        s.grid(x0, y0, 12, 6, items)
+        gold = (40, 130, 180)
+        for i in range(3):
+            for j in range(6):
+                cx, cy = x0 + i * CELL, y0 + j * CELL
+                for rect in ((cx + 1, cy + 1, CELL - 2, 2), (cx + 1, cy + CELL - 3, CELL - 2, 2),
+                             (cx + 1, cy + 1, 2, CELL - 2), (cx + CELL - 3, cy + 1, 2, CELL - 2)):
+                    s.rect(*rect, gold)
+        (grid,) = find_grids(s.pixels, s.w, s.h)
+        self.assertEqual((grid.cols, grid.rows), (12, 6))
+        self.assertLessEqual(abs(grid.x - x0), 1.0)
+        self.assertLess(abs(grid.pitch_x - CELL), 0.15)
+
 
 class TestMatchGrid(unittest.TestCase):
     @classmethod
@@ -237,6 +254,22 @@ class TestMatchGrid(unittest.TestCase):
         s.grid(20, 30, 12, 6, [(self.icons[1], 2, 2)])
         hits = match_grid(s.pixels, s.w, s.h, Grid(22, 29, 12, 6), self.library)
         self.assertEqual([h.icons for h in hits], [("small1",)])
+
+    def test_thin_hollow_icon_matched_at_two_pixel_offset(self):
+        px = bytearray()
+        for y in range(CELL):
+            for x in range(CELL):
+                dist = ((x - 15.5) ** 2 + (y - 15.5) ** 2) ** 0.5
+                # วงแหวน/โค้งสีม่วงเส้นบาง 2px (จำลอง Omen แบบวงกลมเปิดล่าง)
+                if 10.0 <= dist <= 12.0 and y <= 23:
+                    px.extend((235, 110, 215, 255))
+                else:
+                    px.extend(b"\0\0\0\0")
+        ring = IconTemplate("thin_ring", 1, 1, bytes(px))
+        s = Screen(440, 260)
+        s.grid(20, 30, 12, 6, [(ring, 2, 3)])
+        hits = match_grid(s.pixels, s.w, s.h, Grid(18, 30, 12, 6), IconLibrary([*self.icons, ring]))
+        self.assertEqual([h.icons for h in hits], [("thin_ring",)])
 
     def test_more_identical_icons_than_the_shortlist_are_all_reported(self):
         base = self.icons[0]

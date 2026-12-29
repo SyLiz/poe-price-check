@@ -2,7 +2,7 @@
 
 ผูกทุกชิ้นเข้าด้วยกัน:
   - PriceRepository  : ดึง/รีเฟรชราคาเบื้องหลัง
-  - HotkeyListener   : F2 อ่านชื่อ, F3 จำรูปในตาราง, F6 สลับหน่วยเงิน, F8 ตั้งค่า, Ctrl+Alt+Q ออก
+  - HotkeyListener   : F2 อ่านชื่อ, F3 จำรูปในตาราง, F6 สลับหน่วยเงิน, F8 ตั้งค่า, F9 ซ่อน/แสดง overlay, Ctrl+Alt+Q ออก
   - one-shot scan    : กด F2 = จับภาพ -> OCR -> จับคู่ราคา "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
   - จำรูป (icon_scan)  : กด F3 = จับภาพ -> จำไอคอนในช่อง Ritual/ทรัพย์จากสงคราม/กระเป๋า/stash -> ราคาในแต่ละช่อง
   - Overlay (Tk)     : วาดราคาข้างขวาของแต่ละชิ้น
@@ -32,8 +32,10 @@ _HK_QUIT = 3
 _HK_CURRENCY = 4
 _HK_SETTINGS = 5
 _HK_ICONS = 6
+_HK_HIDE_OVERLAY = 7
 _VK_Q = 0x51
 _VK_F8 = 0x77
+_VK_F9 = 0x78
 
 # ลำดับหน่วยเงินที่สลับด้วยปุ่ม currency
 _CURRENCIES = ("divine", "exalted", "chaos")
@@ -49,6 +51,8 @@ class App:
     _pending_scan: tuple[str, int] | None = None
     _scan_timer = None
     _thai_fallback = False
+    _overlay_hidden = False
+    _status_timer = None
 
     def __init__(self, config: AppConfig) -> None:
         self.config = config
@@ -91,7 +95,8 @@ class App:
         from .tray import Tray
 
         try:
-            self._tray = Tray(lambda action: self.queue.put((action, None)))
+            self._tray = Tray(lambda action: self.queue.put((action, None)),
+                              hide_key=self.config.hide_overlay_key)
         except OSError as exc:
             print(f"[tray] {exc!r}")  # Hotkeys and timed hiding still work.
         self._configure_button()
@@ -153,7 +158,8 @@ class App:
         n = self.repo.item_count
         if n > 0:
             text = (f"พร้อม! ได้ราคา {n} รายการ (ลีก {league}) — {c.toggle_key} อ่านชื่อ · "
-                    f"{c.currency_key} หน่วยเงิน · {c.settings_key} ตั้งค่า")
+                    f"{c.currency_key} หน่วยเงิน · {c.hide_overlay_key} ซ่อน overlay · "
+                    f"{c.settings_key} ตั้งค่า")
         else:
             text = (f"ดึงราคาลีก {league} ไม่ได้ (เช็คเน็ต/ชื่อลีก) — จะลองใหม่ให้เอง "
                     f"หรือกด {c.settings_key} → 'ดึงราคาใหม่ตอนนี้'")
@@ -178,6 +184,8 @@ class App:
                            lambda: self.queue.put(("currency", None))),
             _HK_ICONS: (0, key_name_to_vk(c.icon_key, 0x72),
                         lambda: self.queue.put(("icons", None))),
+            _HK_HIDE_OVERLAY: (0, key_name_to_vk(c.hide_overlay_key, _VK_F9),
+                               lambda: self.queue.put(("toggle_overlay", None))),
         })
         self._hotkeys.start()
         # ถ้าจองปุ่มไหนไม่ได้ (โปรแกรมอื่นจองไว้) เตือนผู้ใช้ แทนที่จะเงียบแล้วปุ่มตาย
@@ -189,7 +197,8 @@ class App:
             return
         names = {
             _HK_TOGGLE: self.config.toggle_key, _HK_CURRENCY: self.config.currency_key,
-            _HK_ICONS: self.config.icon_key, _HK_SETTINGS: self.config.settings_key, _HK_QUIT: "Ctrl+Alt+Q",
+            _HK_ICONS: self.config.icon_key, _HK_HIDE_OVERLAY: self.config.hide_overlay_key,
+            _HK_SETTINGS: self.config.settings_key, _HK_QUIT: "Ctrl+Alt+Q",
         }
         bad = [names.get(i, str(i)) for i in sorted(hk.failed)]
         if bad:
@@ -244,6 +253,9 @@ class App:
             if self._busy:
                 self._discard_scan = True
             self._hide_all()
+            return
+        if action == "toggle_overlay":
+            self._toggle_overlay()
             return
         if action == "refresh":
             self._refresh_now()
@@ -314,10 +326,31 @@ class App:
     # ---- actions -----------------------------------------------------------
 
     def _toggle(self) -> None:
+        if self._overlay_hidden:
+            return
         self._request_scan("text")
 
     def _toggle_icons(self) -> None:
+        if self._overlay_hidden:
+            return
         self._request_scan("icons")
+
+    def _toggle_overlay(self) -> None:
+        """สลับโหมดซ่อน/แสดง overlay ทั้งหมด (ป้ายราคา ข้อความสถานะ และปุ่มลอย)."""
+        self._overlay_hidden = not self._overlay_hidden
+        if self._tray:
+            self._tray.set_overlay_hidden(self._overlay_hidden)
+        if self._overlay_hidden:
+            if self._busy:
+                self._discard_scan = True
+            if self._status_timer is not None:
+                self.overlay.root.after_cancel(self._status_timer)
+                self._status_timer = None
+            self._hide_all()
+            self._configure_button()
+        else:
+            self._configure_button()
+            self._status(f"แสดง overlay แล้ว — {self.config.hide_overlay_key} ซ่อน overlay")
 
     def _request_scan(self, mode: str) -> None:
         """ล้างป้ายทันที เก็บเฉพาะคำขอล่าสุด และไม่ใช้ OCR หรือคลังรูปพร้อมกันสองรอบ."""
@@ -403,16 +436,22 @@ class App:
     def _configure_button(self) -> None:
         if not self._tray:
             return
-        if self.config.floating_button and not self._tray.button:
-            from .floating import FloatingButton
+        if self.config.floating_button and not self._overlay_hidden:
+            if not self._tray.button:
+                from .floating import FloatingButton
 
-            try:
-                self._tray.button = FloatingButton(
-                    self._tray.icon, self.config.button_position, self._tray.dispatch,
-                    lambda pos: self.queue.put(("button_moved", pos)))
-            except OSError as exc:
-                print(f"[floating button] {exc!r}")
-                self.queue.put(("status", "เปิดปุ่มลอยไม่ได้ ยังใช้ปุ่มลัดได้ตามปกติ"))
+                try:
+                    self._tray.button = FloatingButton(
+                        self._tray.icon, self.config.button_position, self._tray.dispatch,
+                        lambda pos: self.queue.put(("button_moved", pos)))
+                except OSError as exc:
+                    print(f"[floating button] {exc!r}")
+                    self.queue.put(("status", "เปิดปุ่มลอยไม่ได้ ยังใช้ปุ่มลัดได้ตามปกติ"))
+            else:
+                self._tray.button.set_visible(True)
+        elif self.config.floating_button and self._overlay_hidden:
+            if self._tray.button:
+                self._tray.button.set_visible(False)
         elif not self.config.floating_button and self._tray.button:
             self._tray.button.close()
             self._tray.button = None
@@ -436,6 +475,7 @@ class App:
         keys_changed = (
             new["toggle_key"] != c.toggle_key or new["currency_key"] != c.currency_key
             or new["icon_key"] != c.icon_key or new["settings_key"] != c.settings_key
+            or new["hide_overlay_key"] != c.hide_overlay_key
         )
         c.league = new["league"]
         c.currency = new["currency"]
@@ -443,6 +483,9 @@ class App:
         c.currency_key = new["currency_key"]
         c.icon_key = new["icon_key"]
         c.settings_key = new["settings_key"]
+        c.hide_overlay_key = new["hide_overlay_key"]
+        if self._tray:
+            self._tray.hide_key = c.hide_overlay_key
         c.window_alpha = new["window_alpha"]
         c.auto_hide = new["auto_hide"]
         c.hide_on_wasd = new["hide_on_wasd"]
@@ -536,7 +579,7 @@ class App:
         from .capture import game_in_foreground
         from .item_text import parse_item_text
 
-        if not owned_by_foreground() or not game_in_foreground() or clipboard_sequence() != self._clip_seq:
+        if self._overlay_hidden or not owned_by_foreground() or not game_in_foreground() or clipboard_sequence() != self._clip_seq:
             return
         try:
             text = self.overlay.root.clipboard_get()
@@ -790,6 +833,8 @@ class App:
 
     def _status(self, text: str) -> None:
         """สถานะมุมซ้ายบน หายเองเมื่อครบเวลา — ยกเว้นงานที่ยังไม่เสร็จ ("กำลัง…") ค้างจนมีผล."""
+        if self._overlay_hidden:
+            return
         self.overlay.show_status(f"PoE Price Check · {text}")
         if self._status_timer is not None:
             self.overlay.root.after_cancel(self._status_timer)

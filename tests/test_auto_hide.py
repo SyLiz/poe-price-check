@@ -266,6 +266,38 @@ class AutoHideTests(unittest.TestCase):
         app.overlay.root.advance(15)
         self.assertEqual(app.overlay.items, [])
 
+    def test_toggle_overlay_hides_and_restores_prices_status_and_button(self):
+        app = make_app(30)
+        app.overlay.show_status = Mock()
+        app.overlay.clear_status = Mock()
+        del app._status  # ใช้เมธอดจริงของ App
+        button = Mock()
+        app._tray = Mock(button=button)
+        app._show_icons(1, ROWS)
+        app.overlay.show_status.reset_mock()
+
+        with patch("poe_price.app.threading.Thread") as thread:
+            app._handle("toggle_overlay", None)
+            self.assertTrue(app._overlay_hidden)
+            self.assertEqual(app.overlay.items, [])
+            self.assertFalse(app._showing)
+            app._tray.set_overlay_hidden.assert_called_with(True)
+            button.set_visible.assert_called_with(False)
+
+            app._handle("toggle", None)
+            app._handle("icons", None)
+            app._status("hidden status")
+            app.overlay.root.advance(1)
+            thread.assert_not_called()
+            app.overlay.show_status.assert_not_called()
+
+        app._handle("toggle_overlay", None)
+        self.assertFalse(app._overlay_hidden)
+        app._tray.set_overlay_hidden.assert_called_with(False)
+        button.set_visible.assert_called_with(True)
+        app.overlay.show_status.assert_called_once()
+        self.assertIn("F9", app.overlay.show_status.call_args.args[0])
+
 
 class AutoHideConfigTests(unittest.TestCase):
     def load(self, data):

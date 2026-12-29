@@ -20,12 +20,16 @@ class SettingsKeyTests(unittest.TestCase):
 
     def test_old_config_keeps_f8(self):
         cfg = self.load({})
-        self.assertEqual((cfg.toggle_key, cfg.icon_key, cfg.currency_key, cfg.settings_key),
-                         ("F2", "F3", "F6", "F8"))
+        self.assertEqual((cfg.toggle_key, cfg.icon_key, cfg.currency_key, cfg.settings_key, cfg.hide_overlay_key),
+                         ("F2", "F3", "F6", "F8", "F9"))
 
     def test_saved_bindings_survive_upgrade(self):
         cfg = self.load({"toggle_key": "F9", "icon_key": "F7", "currency_key": "F4"})
-        self.assertEqual((cfg.toggle_key, cfg.icon_key, cfg.currency_key), ("F9", "F7", "F4"))
+        self.assertEqual((cfg.toggle_key, cfg.icon_key, cfg.currency_key, cfg.hide_overlay_key),
+                         ("F9", "F7", "F4", "F10"))
+
+    def test_hide_overlay_key_persists(self):
+        self.assertEqual(self.load({"hide_overlay_key": "Insert"}).hide_overlay_key, "Insert")
 
     def test_changed_key_is_kept(self):
         self.assertEqual(self.load({"settings_key": "F10"}).settings_key, "F10")
